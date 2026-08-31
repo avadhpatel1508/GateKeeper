@@ -1,22 +1,25 @@
 # GateKeeper
 
-GateKeeper is a backend-focused project built around an Express API gateway and two microservices for authentication and note management. It demonstrates a simple service-oriented architecture where requests flow through a gateway before reaching the appropriate backend service.
+GateKeeper is a backend-focused project built around an Express API gateway and two microservices for authentication and note management. It demonstrates a scalable service-oriented architecture where client requests flow through an API gateway featuring JWT authentication, Redis-based rate limiting, response caching with automatic invalidation, and request proxying before reaching the appropriate backend service.
 
 ## Features
 
-- API gateway with request routing and middleware
-- Authentication service with user registration, login, and JWT-based profile access
-- Notes service for creating, reading, updating, and deleting notes
-- Environment-based configuration for local development
-- Logging and basic error handling across services
+- **API Gateway**: Centralized entry point with request routing, HTTP proxying, JWT validation, and context forwarding via custom headers (`X-User-Id`, `X-User-Email`, `X-User-Role`).
+- **Redis Rate Limiting**: Request rate limiting (1500 requests/hour per user or IP) with rate limit headers (`X-RateLimit-Limit`, `X-RateLimit-Remaining`, `Retry-After`).
+- **Redis Response Caching**: Automatic caching of user notes lists with a 300-second TTL and instant cache invalidation upon create, update, or delete actions.
+- **Authentication Service**: User registration, login with bcrypt password hashing, input validation (`express-validator`), JWT token issuance, and authenticated user profile retrieval.
+- **Notes Service**: Complete CRUD operations for user-isolated notes, request validation, and gateway-trusted user header integration.
+- **Structured Logging & Error Handling**: Winston and Morgan logging across gateway and microservices, plus centralized error handling with custom `AppError` responses.
+- **Latency Benchmarking**: Built-in benchmark script to measure Redis caching performance gains over backend round trips.
 
 ## Tech Stack
 
-- Backend: Node.js, Express
-- Authentication: JWT, bcrypt
-- Database: MongoDB
-- Caching and throttling: Redis
-- Logging: Winston
+- **Backend Framework**: Node.js, Express
+- **Authentication & Security**: JWT (`jsonwebtoken`), `bcrypt`, `helmet`, `express-validator`
+- **Database**: MongoDB (Mongoose)
+- **Caching & Throttling**: Redis (`redis` v4/v6 client)
+- **Proxying & HTTP Client**: `http-proxy-middleware`, `axios`
+- **Logging & Monitoring**: Winston, Morgan
 
 ## Project Structure
 
@@ -25,19 +28,45 @@ GateKeeper/
 ├── Gateway/
 │   ├── authService/
 │   │   ├── src/
+│   │   │   ├── config/
+│   │   │   ├── controllers/
+│   │   │   ├── middleware/
+│   │   │   ├── models/
+│   │   │   ├── routes/
+│   │   │   ├── services/
+│   │   │   ├── utils/
+│   │   │   ├── validators/
+│   │   │   ├── app.js
+│   │   │   └── server.js
 │   │   ├── package.json
+│   │   ├── README.md
 │   │   └── .env
 │   ├── noteService/
 │   │   ├── src/
+│   │   │   ├── config/
+│   │   │   ├── controllers/
+│   │   │   ├── middleware/
+│   │   │   ├── models/
+│   │   │   ├── routes/
+│   │   │   ├── utils/
+│   │   │   ├── validators/
+│   │   │   ├── app.js
+│   │   │   └── server.js
 │   │   ├── package.json
+│   │   ├── README.md
 │   │   └── .env
+│   ├── scripts/
+│   │   └── benchmark-latency.js
 │   ├── src/
-│   │   ├── routes/
+│   │   ├── config/
 │   │   ├── middleware/
-│   │   └── proxy
+│   │   ├── routes/
+│   │   ├── utils/
+│   │   ├── app.js
+│   │   └── server.js
 │   ├── package.json
-│   ├── .env
-│   └── docker-compose.yaml
+│   ├── docker-compose.yaml
+│   └── .env
 ├── LICENSE
 └── readme.md
 ```
@@ -49,7 +78,7 @@ Before running the project, make sure you have:
 - Node.js 18 or newer
 - npm 9 or newer
 - MongoDB running locally or a valid MongoDB Atlas connection string
-- Redis running locally or a reachable Redis URL
+- Redis running locally (port 6379) or a cloud-hosted Redis instance
 - Git
 
 ## Environment Variables
@@ -58,38 +87,46 @@ Create a `.env` file in each service folder using the examples below.
 
 ### Gateway
 
+File: `Gateway/.env`
+
 ```env
 PORT=3000
+NODE_ENV=development
 AUTH_SERVICE_URL=http://localhost:5001
 NOTES_SERVICE_URL=http://localhost:5002
-LOG_LEVEL=info
-NODE_ENV=development
+JWT_SECRET=change_this_to_a_long_random_secret
 REDIS_URL=redis://localhost:6379
+MONGO_URI=mongodb://127.0.0.1:27017/gatekeeper
+LOG_LEVEL=info
 ```
 
 ### Auth Service
 
+File: `Gateway/authService/.env`
+
 ```env
 PORT=5001
 NODE_ENV=development
-MONGO_URI=mongodb://127.0.0.1:27017/gateway-auth
-JWT_SECRET=replace_with_a_long_random_secret
+MONGO_URI=mongodb://127.0.0.1:27017/gatekeeper-auth
+JWT_SECRET=change_this_to_a_long_random_secret
 JWT_EXPIRES_IN=7d
 LOG_LEVEL=info
 ```
 
 ### Notes Service
 
+File: `Gateway/noteService/.env`
+
 ```env
 PORT=5002
 NODE_ENV=development
-MONGO_URI=mongodb://127.0.0.1:27017/gateway-notes
-JWT_SECRET=replace_with_a_long_random_secret
+MONGO_URI=mongodb://127.0.0.1:27017/gatekeeper-notes
+JWT_SECRET=change_this_to_a_long_random_secret
 JWT_EXPIRES_IN=7d
 LOG_LEVEL=info
 ```
 
-> If you are using MongoDB Atlas, replace `MONGO_URI` with your Atlas connection string.
+> If you are using MongoDB Atlas or cloud Redis, replace `MONGO_URI` and `REDIS_URL` with your remote connection strings. Ensure the `JWT_SECRET` is consistent across services.
 
 ## Quick Start
 
@@ -99,72 +136,84 @@ LOG_LEVEL=info
 git clone <your-repo-url>
 cd GateKeeper
 
+# Install Gateway dependencies
 cd Gateway && npm install
+
+# Install Auth Service dependencies
 cd authService && npm install
-cd noteService && npm install
+
+# Install Notes Service dependencies
+cd ../noteService && npm install
+cd ..
 ```
 
 ### 2) Start the backend services
 
-Open three terminals and run:
+Open three terminal windows and start each service:
 
 ```bash
-# Terminal 1
+# Terminal 1 - API Gateway
 cd Gateway
 node src/server.js
 ```
 
 ```bash
-# Terminal 2
+# Terminal 2 - Auth Service
 cd Gateway/authService
 node src/server.js
 ```
 
 ```bash
-# Terminal 3
+# Terminal 3 - Notes Service
 cd Gateway/noteService
 node src/server.js
 ```
 
 ### 3) Open the services
 
-- Gateway: http://localhost:3000
-- Auth service health: http://localhost:5001/health
-- Notes service health: http://localhost:5002/health
+- Gateway Base: http://localhost:3000
+- Gateway Health: http://localhost:3000/health
+- Gateway Docs: http://localhost:3000/docs
+- Auth Service Health: http://localhost:5001/health
+- Notes Service Health: http://localhost:5002/health
 
 ## API Overview
 
 ### Gateway endpoints
 
-- `POST /api/auth/register`
-- `POST /api/auth/login`
-- `GET /api/auth/profile`
-- `GET /api/notes`
-- `POST /api/notes`
-- `GET /api/notes/:id`
-- `PATCH /api/notes/:id`
-- `DELETE /api/notes/:id`
+| Method | Endpoint | Description | Auth Required |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/auth/register` | Register a new user and receive JWT | No |
+| `POST` | `/api/auth/login` | Log in with credentials and receive JWT | No |
+| `GET` | `/api/auth/profile` | Retrieve profile of authenticated user | Yes (`Bearer <token>`) |
+| `GET` | `/api/notes` | Get all notes for user (Redis-cached) | Yes (`Bearer <token>`) |
+| `POST` | `/api/notes` | Create a new note (Invalidates cache) | Yes (`Bearer <token>`) |
+| `GET` | `/api/notes/:id` | Get note by ID | Yes (`Bearer <token>`) |
+| `PATCH` | `/api/notes/:id` | Update note by ID (Invalidates cache) | Yes (`Bearer <token>`) |
+| `DELETE` | `/api/notes/:id` | Delete note by ID (Invalidates cache) | Yes (`Bearer <token>`) |
 
 ### Health checks
 
-- `GET /health` on the gateway
-- `GET /health` on the auth service
-- `GET /health` on the notes service
+- `GET /health` on the gateway (`http://localhost:3000/health`)
+- `GET /health` on the auth service (`http://localhost:5001/health`)
+- `GET /health` on the notes service (`http://localhost:5002/health`)
 
 ## Development Notes
 
-- The gateway proxies requests to the auth and notes services.
-- JWT authentication is required for protected note routes.
-- Redis should be available for gateway rate limiting and middleware features.
+- **Gateway Forwarding & Headers**: The gateway verifies client JWTs and attaches user context headers (`X-User-Id`, `X-User-Email`, `X-User-Role`) before forwarding requests to backend microservices.
+- **Cache Management**: The gateway caches the notes list per user (`notes:user:<userId>`) with a 300s TTL. Any write operation (`POST`, `PATCH`, `DELETE`) automatically triggers cache invalidation for that user.
+- **Rate Limiting**: Rate limiting tracks requests in Redis using `rate:user:<userId>` for authenticated requests and `rate:anon:<ip>` for unauthenticated calls.
+- **Benchmarking**: You can test cache latency improvement by running `node scripts/benchmark-latency.js` inside the `Gateway` directory.
 
 ## Troubleshooting
 
 If the app does not start correctly:
 
-- Verify that all required `.env` files exist and contain valid values.
-- Ensure MongoDB is running and the `MONGO_URI` is correct.
-- Ensure Redis is running and the `REDIS_URL` is reachable.
-- If a port is already in use, update the `PORT` value in the relevant `.env` file.
+- Verify that all required `.env` files exist in `Gateway/`, `Gateway/authService/`, and `Gateway/noteService/`.
+- Ensure MongoDB is running and the `MONGO_URI` is accessible.
+- Ensure Redis is running and the `REDIS_URL` is reachable from the Gateway.
+- If a port is already in use, update the `PORT` value in the relevant `.env` file and service URLs in `Gateway/.env`.
+- Ensure `JWT_SECRET` matches across all services so tokens signed by Auth can be verified by the Gateway.
 - Re-run `npm install` in the affected folder if dependencies are missing.
 
 ## License
