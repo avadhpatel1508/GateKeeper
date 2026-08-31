@@ -11,6 +11,7 @@ const trustGatewayUser = (req, res, next) => {
 
   req.user = {
     id: userId,
+    _id: userId,
     email: userEmail,
     role: userRole || 'user',
   };

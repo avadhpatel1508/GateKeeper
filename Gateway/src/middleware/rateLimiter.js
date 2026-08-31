@@ -2,7 +2,7 @@ const client = require('../config/redis');
 const logger = require('../config/logger');
 
 const WINDOW_SECONDS = 3600;
-const REQUEST_LIMIT = 100;
+const REQUEST_LIMIT = 1500;
 
 const rateLimiter = async (req, res, next) => {
   const userId = req.user?.id;

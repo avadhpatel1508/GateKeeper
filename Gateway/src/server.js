@@ -15,13 +15,13 @@ const port = process.env.PORT || 3000;
 async function startServer() {
   try {
     await redisClient.connect();
-    logger.info("✅ Redis connected successfully");
+    logger.info(" Redis connected successfully");
 
     app.listen(port, () => {
-      logger.info(`🚀 Gateway running on port ${port}`);
+      logger.info(` Gateway running on port ${port}`);
     });
   } catch (err) {
-    logger.error("❌ Failed to connect Redis");
+    logger.error(" Failed to connect Redis");
     logger.error(err);
 
     process.exit(1);

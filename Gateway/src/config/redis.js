@@ -9,23 +9,23 @@ const client = redis.createClient({
 });
 
 client.on("connect", () => {
-  console.log("✅ Redis connecting...");
+  console.log(" Redis connecting...");
 });
 
 client.on("ready", () => {
-  console.log("✅ Redis is ready");
+  console.log(" Redis is ready");
 });
 
 client.on("end", () => {
-  console.log("❌ Redis connection closed");
+  console.log(" Redis connection closed");
 });
 
 client.on("reconnecting", () => {
-  console.log("🔄 Redis reconnecting...");
+  console.log("Redis reconnecting...");
 });
 
 client.on("error", (err) => {
-  console.error("❌ Redis Error:", err);
+  console.error(" Redis Error:", err);
 });
 
 module.exports = client;

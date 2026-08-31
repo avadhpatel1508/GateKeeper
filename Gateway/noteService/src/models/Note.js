@@ -24,6 +24,18 @@ const noteSchema = new mongoose.Schema(
       type: [String],
       default: [],
     },
+    pdfData: {
+      type: Buffer,
+      default: null,
+    },
+    pdfFileName: {
+      type: String,
+      default: null,
+    },
+    pdfContentType: {
+      type: String,
+      default: 'application/pdf',
+    },
   },
   {
     timestamps: true,

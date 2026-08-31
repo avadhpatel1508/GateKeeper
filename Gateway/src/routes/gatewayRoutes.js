@@ -2,6 +2,7 @@ const express = require('express');
 const { createProxyMiddleware, fixRequestBody } = require('http-proxy-middleware');
 const { validateJwt } = require('../middleware/jwtMiddleware');
 const { rateLimiter } = require('../middleware/rateLimiter');
+const { cacheNotesListMiddleware, forwardToNotesService } = require('../middleware/cacheMiddleware');
 
 const router = express.Router();
 
@@ -47,10 +48,12 @@ router.get(
   rateLimiter,
   createProxyMiddleware(proxyOptions(AUTH_SERVICE_URL, '^/auth/profile', '/api/auth/profile'))
 );
-router.get('/notes', validateJwt, rateLimiter, createProxyMiddleware(proxyOptions(NOTES_SERVICE_URL, '^/notes', '/api/notes')));
+
+router.get('/notes', validateJwt, rateLimiter, cacheNotesListMiddleware, (req, res, next) => forwardToNotesService(req, res, next, { shouldCache: true }));
+router.get('/notes/', validateJwt, rateLimiter, cacheNotesListMiddleware, (req, res, next) => forwardToNotesService(req, res, next, { shouldCache: true }));
 router.get('/notes/:id', validateJwt, rateLimiter, createProxyMiddleware(proxyOptions(NOTES_SERVICE_URL, '^/notes', '/api/notes')));
-router.post('/notes', validateJwt, rateLimiter, createProxyMiddleware(proxyOptions(NOTES_SERVICE_URL, '^/notes', '/api/notes')));
-router.patch('/notes/:id', validateJwt, rateLimiter, createProxyMiddleware(proxyOptions(NOTES_SERVICE_URL, '^/notes', '/api/notes')));
-router.delete('/notes/:id', validateJwt, rateLimiter, createProxyMiddleware(proxyOptions(NOTES_SERVICE_URL, '^/notes', '/api/notes')));
+router.post('/notes', validateJwt, rateLimiter, cacheNotesListMiddleware, (req, res, next) => forwardToNotesService(req, res, next, { shouldInvalidate: true }));
+router.patch('/notes/:id', validateJwt, rateLimiter, cacheNotesListMiddleware, (req, res, next) => forwardToNotesService(req, res, next, { shouldInvalidate: true }));
+router.delete('/notes/:id', validateJwt, rateLimiter, cacheNotesListMiddleware, (req, res, next) => forwardToNotesService(req, res, next, { shouldInvalidate: true }));
 
 module.exports = router;
