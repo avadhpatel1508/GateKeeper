@@ -17,17 +17,21 @@ const proxyOptions = (target, rewriteFrom, rewriteTo) => ({
   },
   on: {
     proxyReq: (proxyReq, req, res) => {
-      fixRequestBody(proxyReq, req);
-      proxyReq.setHeader('X-Forwarded-For', req.ip || '');
-      proxyReq.setHeader('X-Forwarded-Proto', req.protocol || 'http');
-      if (req.user) {
-        proxyReq.setHeader('X-User-Id', req.user.id);
-        proxyReq.setHeader('X-User-Email', req.user.email);
-        proxyReq.setHeader('X-User-Role', req.user.role);
+      if (!proxyReq.headersSent) {
+        proxyReq.setHeader('X-Forwarded-For', req.ip || '');
+        proxyReq.setHeader('X-Forwarded-Proto', req.protocol || 'http');
+        if (req.user) {
+          proxyReq.setHeader('X-User-Id', req.user.id);
+          proxyReq.setHeader('X-User-Email', req.user.email);
+          proxyReq.setHeader('X-User-Role', req.user.role);
+        }
       }
+      fixRequestBody(proxyReq, req);
     },
     error: (err, req, res) => {
-      res.status(502).json({ success: false, error: 'Bad gateway' });
+      if (!res.headersSent) {
+        res.status(502).json({ success: false, error: 'Bad gateway' });
+      }
     },
   },
 });
@@ -51,9 +55,9 @@ router.get(
 
 router.get('/notes', validateJwt, rateLimiter, cacheNotesListMiddleware, (req, res, next) => forwardToNotesService(req, res, next, { shouldCache: true }));
 router.get('/notes/', validateJwt, rateLimiter, cacheNotesListMiddleware, (req, res, next) => forwardToNotesService(req, res, next, { shouldCache: true }));
-router.get('/notes/:id', validateJwt, rateLimiter, createProxyMiddleware(proxyOptions(NOTES_SERVICE_URL, '^/notes', '/api/notes')));
-router.post('/notes', validateJwt, rateLimiter, cacheNotesListMiddleware, (req, res, next) => forwardToNotesService(req, res, next, { shouldInvalidate: true }));
-router.patch('/notes/:id', validateJwt, rateLimiter, cacheNotesListMiddleware, (req, res, next) => forwardToNotesService(req, res, next, { shouldInvalidate: true }));
-router.delete('/notes/:id', validateJwt, rateLimiter, cacheNotesListMiddleware, (req, res, next) => forwardToNotesService(req, res, next, { shouldInvalidate: true }));
+router.get('/notes/:id', validateJwt, rateLimiter, (req, res, next) => forwardToNotesService(req, res, next));
+router.post('/notes', validateJwt, rateLimiter, (req, res, next) => forwardToNotesService(req, res, next, { shouldInvalidate: true }));
+router.patch('/notes/:id', validateJwt, rateLimiter, (req, res, next) => forwardToNotesService(req, res, next, { shouldInvalidate: true }));
+router.delete('/notes/:id', validateJwt, rateLimiter, (req, res, next) => forwardToNotesService(req, res, next, { shouldInvalidate: true }));
 
 module.exports = router;

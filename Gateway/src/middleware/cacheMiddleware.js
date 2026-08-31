@@ -88,19 +88,26 @@ const forwardToNotesService = async (req, res, next, options = {}) => {
   const notesServiceUrl = process.env.NOTES_SERVICE_URL || 'http://localhost:5002';
 
   try {
+    const headers = {
+      'content-type': req.headers['content-type'] || 'application/json',
+      'x-user-id': req.user?.id || req.user?._id || req.headers['x-user-id'] || '',
+      'x-user-email': req.user?.email || req.headers['x-user-email'] || '',
+      'x-user-role': req.user?.role || req.headers['x-user-role'] || 'user',
+    };
+
+    if (req.headers.authorization) {
+      headers.authorization = req.headers.authorization;
+    }
+
     const response = await axios({
       method: req.method,
       url: `${notesServiceUrl}${req.originalUrl}`,
-      headers: {
-        ...req.headers,
-        authorization: req.headers.authorization,
-        'x-user-id': req.user?.id || req.user?._id || req.headers['x-user-id'],
-        'x-user-email': req.user?.email || req.headers['x-user-email'],
-        'x-user-role': req.user?.role || req.headers['x-user-role'],
-      },
-      data: req.body,
+      headers,
+      data: req.method !== 'GET' && req.method !== 'HEAD' ? req.body : undefined,
       validateStatus: () => true,
     });
+
+    if (res.headersSent) return;
 
     if (response.status >= 200 && response.status < 300) {
       if (shouldCache && req.cacheEnabled && req.cacheKey) {
@@ -117,7 +124,9 @@ const forwardToNotesService = async (req, res, next, options = {}) => {
     return res.status(response.status).json(response.data);
   } catch (error) {
     logger.error(`Gateway failed to forward notes request: ${error.message}`);
-    return res.status(502).json({ success: false, error: 'Bad gateway' });
+    if (!res.headersSent) {
+      return res.status(502).json({ success: false, error: 'Bad gateway' });
+    }
   }
 };
 
