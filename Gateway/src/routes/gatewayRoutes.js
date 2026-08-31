@@ -16,19 +16,19 @@ const proxyOptions = (target, rewriteFrom, rewriteTo) => ({
     [rewriteFrom]: rewriteTo,
   },
   on: {
-    proxyReq: fixRequestBody,
-  },
-  onProxyReq: (proxyReq, req, res) => {
-    proxyReq.setHeader('X-Forwarded-For', req.ip);
-    proxyReq.setHeader('X-Forwarded-Proto', req.protocol);
-    if (req.user) {
-      proxyReq.setHeader('X-User-Id', req.user.id);
-      proxyReq.setHeader('X-User-Email', req.user.email);
-      proxyReq.setHeader('X-User-Role', req.user.role);
-    }
-  },
-  onError: (err, req, res) => {
-    res.status(502).json({ success: false, error: 'Bad gateway' });
+    proxyReq: (proxyReq, req, res) => {
+      fixRequestBody(proxyReq, req);
+      proxyReq.setHeader('X-Forwarded-For', req.ip || '');
+      proxyReq.setHeader('X-Forwarded-Proto', req.protocol || 'http');
+      if (req.user) {
+        proxyReq.setHeader('X-User-Id', req.user.id);
+        proxyReq.setHeader('X-User-Email', req.user.email);
+        proxyReq.setHeader('X-User-Role', req.user.role);
+      }
+    },
+    error: (err, req, res) => {
+      res.status(502).json({ success: false, error: 'Bad gateway' });
+    },
   },
 });
 
