@@ -33,7 +33,6 @@ GateKeeper/
 │   │   │   ├── middleware/
 │   │   │   ├── models/
 │   │   │   ├── routes/
-│   │   │   ├── services/
 │   │   │   ├── utils/
 │   │   │   ├── validators/
 │   │   │   ├── app.js
@@ -65,7 +64,6 @@ GateKeeper/
 │   │   ├── app.js
 │   │   └── server.js
 │   ├── package.json
-│   ├── docker-compose.yaml
 │   └── .env
 ├── LICENSE
 └── readme.md

@@ -17,11 +17,10 @@ src/
   controllers/
     noteController.js
   middleware/
-    authMiddleware.js
     errorHandler.js
+    gatewayAuthMiddleware.js
   models/
     Note.js
-    User.js
   routes/
     noteRoutes.js
   utils/
@@ -37,11 +36,10 @@ src/
 - `src/config/db.js`: MongoDB connection logic.
 - `src/config/logger.js`: Winston logger configuration.
 - `src/models/Note.js`: Mongoose schema for notes.
-- `src/models/User.js`: Minimal User schema used for auth lookups.
 - `src/controllers/noteController.js`: CRUD logic for notes.
 - `src/routes/noteRoutes.js`: Route definitions and protection.
-- `src/middleware/authMiddleware.js`: JWT verification and `req.user` injection.
 - `src/middleware/errorHandler.js`: Centralized error responses.
+- `src/middleware/gatewayAuthMiddleware.js`: Validates gateway user headers and direct JWTs.
 - `src/validators/noteValidator.js`: Validation rules for create/update.
 - `src/utils/appError.js`: Standard error class.
 
