@@ -37,11 +37,17 @@ async function request(path: string, options: RequestInit = {}, token?: string) 
   const headers = new Headers(options.headers)
   if (options.body) headers.set('Content-Type', 'application/json')
   if (token) headers.set('Authorization', 'Bearer ' + token)
+  const isNotesRequest = path === '/notes' || path.startsWith('/notes/')
+  // Let the hosted gateway finish waiting for a cold Notes service.
+  const signal = AbortSignal.timeout(import.meta.env.PROD && isNotesRequest ? 90_000 : 15_000)
   let response: Response
   try {
-    response = await fetch('/api' + path, { ...options, headers, signal: AbortSignal.timeout(15_000) })
+    response = await fetch('/api' + path, { ...options, headers, signal })
   } catch {
-    throw new ApiError(0, 'Could not reach GateKeeper. Check that the gateway is running and try again.')
+    const message = signal.aborted && isNotesRequest
+      ? 'The Notes service took too long to respond. Try again.'
+      : 'Could not reach GateKeeper. Check that the gateway is running and try again.'
+    throw new ApiError(0, message)
   }
   if (response.ok) return response
 

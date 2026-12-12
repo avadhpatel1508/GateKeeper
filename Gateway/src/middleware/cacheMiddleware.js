@@ -4,7 +4,8 @@ const redisClient = require('../config/redis');
 const logger = require('../config/logger');
 
 const CACHE_TTL_SECONDS = 300;
-const UPSTREAM_TIMEOUT_MS = 10000;
+// Render Free can take about a minute to wake the Notes service after inactivity.
+const UPSTREAM_TIMEOUT_MS = process.env.RENDER === 'true' ? 75_000 : 10_000;
 
 // A miss marker identifies the cache generation until a write invalidates it.
 const READ_OR_MARK_MISS = [
