@@ -85,18 +85,11 @@ Create a `.env` file in each service folder using the examples below.
 
 ### Gateway
 
-File: `Gateway/.env`
+Copy [Gateway/.env.example](Gateway/.env.example) to `Gateway/.env` and set `JWT_SECRET` to the same secret used by the auth and notes services.
 
-```env
-PORT=3000
-NODE_ENV=development
-AUTH_SERVICE_URL=http://localhost:5001
-NOTES_SERVICE_URL=http://localhost:5002
-JWT_SECRET=change_this_to_a_long_random_secret
-REDIS_URL=redis://localhost:6379
-MONGO_URI=mongodb://127.0.0.1:27017/gatekeeper
-LOG_LEVEL=info
-```
+For Redis Cloud, set `REDIS_URL` in `Gateway/.env` to the full connection URL from your provider, including the username and password. Paste the URL itself, without the `redis-cli -u` prefix. Use the scheme supplied by the provider (`redis://` or `rediss://`). Restart the gateway after changing it.
+
+For local Redis, use `REDIS_URL=redis://127.0.0.1:6379`. The gateway also uses this address when `REDIS_URL` is absent. Keep credentials in the ignored `.env` file.
 
 ### Auth Service
 
@@ -124,7 +117,7 @@ JWT_EXPIRES_IN=7d
 LOG_LEVEL=info
 ```
 
-> If you are using MongoDB Atlas or cloud Redis, replace `MONGO_URI` and `REDIS_URL` with your remote connection strings. Ensure the `JWT_SECRET` is consistent across services.
+> For MongoDB Atlas, set `MONGO_URI` in the auth and notes service environments. Use the same `JWT_SECRET` for all three services.
 
 ## Quick Start
 

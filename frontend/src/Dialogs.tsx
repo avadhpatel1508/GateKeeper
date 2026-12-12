@@ -1,18 +1,26 @@
-import { useEffect, useRef, useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
-import { ArrowRight, FileText, LoaderCircle, Paperclip, Trash2, X } from 'lucide-react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import type { FormEvent, ReactNode, Ref } from 'react'
+import { ArrowRight, ChevronLeft, Download, Eye, FileText, LoaderCircle, Maximize, Minimize, Paperclip, Pencil, Trash2, X } from 'lucide-react'
 import { accountApi } from './api'
 import type { Note, NoteDraft, Session } from './api'
+
+const PdfViewer = lazy(() => import('./PdfViewer').catch(() => ({
+  default: () => <p className="form-error" role="alert">Could not load the PDF viewer. You can still download the attachment.</p>,
+})))
 
 export function messageOf(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
 }
 
-export function Dialog({ title, children, close, busy = false }: {
+export function Dialog({ title, children, close, cancel, contentRef, busy = false, wide = false, expanded = false }: {
   title: string
   children: ReactNode
   close: () => void
+  cancel?: () => void
+  contentRef?: Ref<HTMLDivElement>
   busy?: boolean
+  wide?: boolean
+  expanded?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -27,11 +35,12 @@ export function Dialog({ title, children, close, busy = false }: {
   }, [])
 
   return (
-    <dialog ref={ref} aria-labelledby="dialog-heading" onCancel={(event) => {
-      event.preventDefault()
-      if (!busy) close()
-    }}>
-      <div className="dialog-inner">
+    <dialog ref={ref} className={wide ? (expanded ? 'pdf-dialog is-expanded' : 'pdf-dialog') : undefined}
+      aria-labelledby="dialog-heading" onCancel={(event) => {
+        event.preventDefault()
+        if (!busy) (cancel ?? close)()
+      }}>
+      <div className="dialog-inner" ref={contentRef}>
         <div className="dialog-heading">
           <h2 id="dialog-heading">{title}</h2>
           <button type="button" className="icon-button" aria-label="Close dialog" onClick={close} disabled={busy}>
@@ -85,6 +94,175 @@ export function AccountDialog({ close, signedIn }: { close: () => void; signedIn
           setProblem('')
         }}>{registering ? 'Already have an account? Sign in' : 'New to GateKeeper? Create an account'}</button>
       </form>
+    </Dialog>
+  )
+}
+
+const noteDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
+
+export function NoteViewDialog({ note, close, edit, loadPdf, download }: {
+  note: Note
+  close: () => void
+  edit: () => void
+  loadPdf: (note: Note) => Promise<Blob>
+  download: (note: Note, file?: Blob) => Promise<void>
+}) {
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const previewSurface = useRef<HTMLDivElement>(null)
+  const wantsFullscreen = useRef(false)
+  const [file, setFile] = useState<Blob>()
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  const previewButton = useRef<HTMLButtonElement>(null)
+  const backButton = useRef<HTMLButtonElement>(null)
+  const timestamp = new Date(note.updatedAt || note.createdAt)
+
+  useEffect(() => {
+    if (previewOpen) backButton.current?.focus()
+  }, [previewOpen])
+
+  useEffect(() => {
+    let wasNativeFullscreen = false
+
+    function syncFullscreen() {
+      const isNativeFullscreen = !!previewSurface.current && document.fullscreenElement === previewSurface.current
+      if (wasNativeFullscreen && !isNativeFullscreen) {
+        wantsFullscreen.current = false
+        setExpanded(false)
+      }
+      wasNativeFullscreen = isNativeFullscreen
+    }
+
+    document.addEventListener('fullscreenchange', syncFullscreen)
+    return () => {
+      wantsFullscreen.current = false
+      document.removeEventListener('fullscreenchange', syncFullscreen)
+    }
+  }, [])
+
+  function exitFullscreen() {
+    wantsFullscreen.current = false
+    setExpanded(false)
+    if (previewSurface.current && document.fullscreenElement === previewSurface.current) {
+      void document.exitFullscreen().catch(() => undefined)
+    }
+  }
+
+  function toggleFullscreen() {
+    if (expanded) {
+      exitFullscreen()
+      return
+    }
+
+    wantsFullscreen.current = true
+    setExpanded(true)
+    const surface = previewSurface.current
+    if (document.fullscreenEnabled && surface?.requestFullscreen) {
+      void surface.requestFullscreen().then(() => {
+        if (!wantsFullscreen.current && document.fullscreenElement === surface) return document.exitFullscreen()
+      }).catch(() => { /* Keep the PDF expanded inside the app window. */ })
+    }
+  }
+
+  async function useAttachment(shouldDownload = false) {
+    setBusy(true)
+    setProblem('')
+    try {
+      const attachment = file ?? await loadPdf(note)
+      setFile(attachment)
+      if (shouldDownload) await download(note, attachment)
+    } catch (error) {
+      setProblem(messageOf(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function openPreview() {
+    setPreviewOpen(true)
+    setProblem('')
+    if (!file) void useAttachment()
+  }
+
+  function backToNote() {
+    exitFullscreen()
+    setPreviewOpen(false)
+    setProblem('')
+    requestAnimationFrame(() => previewButton.current?.focus())
+  }
+
+  function closeNote() {
+    exitFullscreen()
+    close()
+  }
+
+  return (
+    <Dialog title={previewOpen ? note.pdfFileName || 'PDF preview' : note.title}
+      close={closeNote} cancel={expanded ? exitFullscreen : closeNote}
+      contentRef={previewSurface} wide={previewOpen} expanded={expanded}>
+      {previewOpen ? (
+        <>
+          <div className="pdf-dialog-actions">
+            <button ref={backButton} type="button" className="button secondary" onClick={backToNote}>
+              <ChevronLeft size={17} /> Back to note
+            </button>
+            <div className="pdf-dialog-options">
+              <button type="button" className="button secondary" disabled={busy} onClick={() => void useAttachment(true)}>
+                <Download size={16} /> Download PDF
+              </button>
+              <button type="button" className="button secondary" onClick={toggleFullscreen}>
+                {expanded ? <Minimize size={16} /> : <Maximize size={16} />}
+                {expanded ? 'Exit full screen' : 'Full screen'}
+              </button>
+            </div>
+          </div>
+          {file ? (
+            <Suspense fallback={<p className="pdf-status" role="status">Opening PDF…</p>}>
+              <PdfViewer file={file} fitPage={expanded} />
+            </Suspense>
+          ) : busy ? <p className="pdf-status" role="status">Loading attachment…</p> : (
+            <button type="button" className="button secondary" onClick={() => void useAttachment()}>
+              Retry preview
+            </button>
+          )}
+          {problem && <p className="form-error" role="alert">{problem}</p>}
+        </>
+      ) : (
+        <div className="note-reader">
+          <div className="note-reader-toolbar">
+            <div className="note-reader-meta">
+              {!Number.isNaN(timestamp.getTime()) && (
+                <time dateTime={timestamp.toISOString()}>Last edited {noteDate.format(timestamp)}</time>
+              )}
+              {note.tags.length > 0 && (
+                <ul className="note-reader-tags" aria-label="Tags">
+                  {[...new Set(note.tags)].map((tag) => <li className="note-tag plain" key={tag}>{tag}</li>)}
+                </ul>
+              )}
+            </div>
+            <button type="button" className="button secondary" disabled={busy} onClick={edit}>
+              <Pencil size={16} /> Edit note
+            </button>
+          </div>
+          <p className="note-reader-content">{note.content}</p>
+          {note.pdfFileName && (
+            <div className="note-reader-attachment-actions">
+              <button ref={previewButton} type="button" className="button secondary note-reader-attachment"
+                aria-label={'View PDF ' + note.pdfFileName} disabled={busy} onClick={openPreview}>
+                <FileText size={17} />
+                <span className="attachment-name" title={note.pdfFileName}>{note.pdfFileName}</span>
+                <Eye size={17} />
+              </button>
+              <button type="button" className="icon-button" aria-label={'Download PDF ' + note.pdfFileName}
+                disabled={busy} onClick={() => void useAttachment(true)}>
+                {busy ? <LoaderCircle className="spin" size={16} /> : <Download size={17} />}
+              </button>
+            </div>
+          )}
+          {problem && <p className="form-error" role="alert">{problem}</p>}
+        </div>
+      )}
     </Dialog>
   )
 }

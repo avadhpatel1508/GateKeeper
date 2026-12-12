@@ -2,9 +2,18 @@ require("dotenv").config();
 
 const redis = require("redis");
 
-const client = redis.createClient({
-  url: process.env.REDIS_URL,
-});
+const redisUrl = process.env.REDIS_URL?.trim() || "redis://127.0.0.1:6379";
+
+function createRedisClient() {
+  try {
+    return redis.createClient({ url: redisUrl });
+  } catch {
+    // The URL parser can include credentials in its error output.
+    throw new Error("Invalid REDIS_URL. Set a redis:// or rediss:// connection URL in Gateway/.env.");
+  }
+}
+
+const client = createRedisClient();
 
 client.on("connect", () => {
   console.log(" Redis connecting...");

@@ -15,6 +15,8 @@ Open [http://localhost:5173](http://localhost:5173). For real accounts, start th
 
 Demo notes and their attachments are saved to IndexedDB on the current browser. Demo notes do not migrate into signed-in accounts. Favorites and layout preferences are kept in the browser, with favorites scoped to the active account.
 
+Open a note and select its PDF filename to preview it in the browser. Use **Full screen** to fill the display, the page and zoom controls to read it, or **Download PDF** to save a copy.
+
 ## Build and deploy
 
 ```sh

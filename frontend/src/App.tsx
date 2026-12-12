@@ -7,10 +7,11 @@ import type { LucideIcon } from 'lucide-react'
 import { ApiError, notesApi } from './api'
 import type { Note, NoteDraft, Session } from './api'
 import { demoApi } from './demo'
-import { AccountDialog, NoteDialog, messageOf } from './Dialogs'
+import { AccountDialog, NoteDialog, NoteViewDialog, messageOf } from './Dialogs'
 
 type View = 'all' | 'favorites' | 'attachments' | `tag:${string}`
 type Sort = 'updated' | 'created' | 'title'
+type NotePanel = { mode: 'view' | 'edit'; note: Note } | { mode: 'create' }
 
 const navItems: { id: View; label: string; icon: LucideIcon }[] = [
   { id: 'all', label: 'All notes', icon: NotebookPen },
@@ -85,7 +86,7 @@ export default function App() {
   const [sort, setSort] = useState<Sort>('updated')
   const [layout, setLayout] = useState<'grid' | 'list'>(() => stored(localStorage, 'gatekeeper:layout', 'grid'))
   const [starred, setStarred] = useState(() => stored<Record<string, string[]>>(localStorage, 'gatekeeper:stars', { demo: ['demo-0'] }))
-  const [editor, setEditor] = useState<{ note?: Note } | null>(null)
+  const [notePanel, setNotePanel] = useState<NotePanel | null>(null)
   const [accountOpen, setAccountOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [load, setLoad] = useState({ pending: true, error: '' })
@@ -164,7 +165,7 @@ export default function App() {
     setSession(next)
     setNotes([])
     setLoad({ pending: true, error: '' })
-    setEditor(null)
+    setNotePanel(null)
     setAccountOpen(false)
     chooseView('all')
     setNotice(next ? 'Signed in to GateKeeper.' : 'Signed out. You’re in the local demo.')
@@ -177,7 +178,7 @@ export default function App() {
   }
 
   function newNote() {
-    setEditor({})
+    setNotePanel({ mode: 'create' })
   }
 
   async function protect<T>(action: () => Promise<T>) {
@@ -195,7 +196,7 @@ export default function App() {
   async function saveNote(draft: NoteDraft, id?: string) {
     const note = await protect(() => session ? notesApi.save(session.token, draft, id) : demoApi.save(draft, id))
     setNotes((current) => [note, ...current.filter((item) => item._id !== note._id)])
-    setEditor(null)
+    setNotePanel(id ? { mode: 'view', note } : null)
     if (!id) chooseView('all')
     setNotice(id ? 'Note updated.' : 'Note created.')
   }
@@ -204,13 +205,16 @@ export default function App() {
     await protect(() => session ? notesApi.remove(session.token, id) : demoApi.remove(id))
     setNotes((current) => current.filter((note) => note._id !== id))
     updateFavorites(favorites.filter((favoriteId) => favoriteId !== id))
-    setEditor(null)
+    setNotePanel(null)
     setNotice('Note deleted.')
   }
 
-  async function getPdf(note: Note) {
-    const file = await protect(() => session ? notesApi.pdf(session.token, note._id) : demoApi.pdf(note._id))
-    downloadFile(file, note.pdfFileName || 'note.pdf')
+  function loadPdf(note: Note) {
+    return protect(() => session ? notesApi.pdf(session.token, note._id) : demoApi.pdf(note._id))
+  }
+
+  async function getPdf(note: Note, file?: Blob) {
+    downloadFile(file ?? await loadPdf(note), note.pdfFileName || 'note.pdf')
   }
 
   return (
@@ -316,7 +320,7 @@ export default function App() {
               </div> : visible.length ? (
                 <div className={'note-grid layout-' + layout}>
                   {visible.map((note) => <NoteCard key={note._id} note={note} favorite={favorites.includes(note._id)}
-                    open={() => setEditor({ note })} toggle={() => updateFavorites(favorites.includes(note._id)
+                    open={() => setNotePanel({ mode: 'view', note })} toggle={() => updateFavorites(favorites.includes(note._id)
                       ? favorites.filter((id) => id !== note._id) : [...favorites, note._id])} />)}
                 </div>
               ) : <div className="empty-state">
@@ -329,7 +333,15 @@ export default function App() {
           </section>
         </main>
       </div>
-      {editor && <NoteDialog note={editor.note} close={() => setEditor(null)} save={saveNote} remove={removeNote} download={getPdf} />}
+      {notePanel?.mode === 'view' && (
+        <NoteViewDialog note={notePanel.note} close={() => setNotePanel(null)}
+          edit={() => setNotePanel({ ...notePanel, mode: 'edit' })} loadPdf={loadPdf} download={getPdf} />
+      )}
+      {notePanel && notePanel.mode !== 'view' && (
+        <NoteDialog note={notePanel.mode === 'edit' ? notePanel.note : undefined}
+          close={() => setNotePanel(notePanel.mode === 'edit' ? { ...notePanel, mode: 'view' } : null)}
+          save={saveNote} remove={removeNote} download={getPdf} />
+      )}
       {accountOpen && <AccountDialog close={() => setAccountOpen(false)} signedIn={switchAccount} />}
       <div className="toast-region" role="status" aria-live="polite">{notice && <div className="toast">{notice}</div>}</div>
     </div>

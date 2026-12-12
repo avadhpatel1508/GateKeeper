@@ -209,8 +209,52 @@ dialog { max-width: min(520px, calc(100% - 24px)); width: 100%; max-height: calc
 dialog::backdrop { background: #1632257c; backdrop-filter: blur(2px); }
 .dialog-inner { padding: clamp(18px, 4vw, 27px); }
 .dialog-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
-.dialog-heading h2 { font: 500 31px/1.1 var(--display); letter-spacing: -.035em; }
+.dialog-heading h2 { font: 500 31px/1.1 var(--display); letter-spacing: -.035em; min-width: 0; overflow-wrap: anywhere; }
+.dialog-heading > .icon-button { flex: none; }
 .dialog-description { color: var(--muted); font-size: 14px; line-height: 1.5; }
+.note-reader { display: grid; gap: 17px; }
+.note-reader-toolbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.note-reader-toolbar .button { flex: none; }
+.note-reader-meta { display: grid; gap: 8px; min-width: 0; }
+.note-reader-meta time { color: var(--muted); font-size: 13px; }
+.note-reader-tags { display: flex; flex-wrap: wrap; gap: 5px; list-style: none; margin: 0; padding: 0; }
+.note-reader-tags li { font-size: 12px; }
+.note-reader-content {
+  border-top: 1px solid var(--line); padding-top: 16px; line-height: 1.65;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.note-reader-attachment { justify-self: start; justify-content: flex-start; max-width: 100%; }
+.note-reader-attachment .attachment-name { color: inherit; }
+.pdf-dialog { max-width: min(960px, calc(100% - 24px)); }
+.pdf-dialog.is-expanded {
+  inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+  margin: 0; border: 0; border-radius: 0; overflow: hidden;
+}
+.pdf-dialog.is-expanded > .dialog-inner {
+  display: flex; flex-direction: column; min-height: 0; height: 100%;
+  padding: clamp(10px, 2vw, 24px); background: var(--paper);
+}
+.pdf-dialog.is-expanded .pdf-viewer { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.pdf-dialog.is-expanded .pdf-stage { flex: 1; min-height: 0; height: auto; }
+.pdf-dialog-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pdf-dialog .dialog-heading h2 { font-size: clamp(21px, 4vw, 29px); }
+.pdf-dialog-actions, .pdf-controls, .pdf-control-group { display: flex; align-items: center; gap: 8px; }
+.pdf-dialog-actions, .pdf-controls { justify-content: space-between; flex-wrap: wrap; }
+.pdf-dialog-actions { margin: 0 0 14px; }
+.pdf-controls { margin-bottom: 8px; }
+.pdf-control-group { border: 1px solid var(--line); border-radius: 8px; gap: 4px; }
+.pdf-control-group span, .pdf-zoom-reset {
+  font-size: 13px; min-width: 44px; text-align: center; font-variant-numeric: tabular-nums;
+}
+.pdf-stage {
+  height: min(62dvh, 740px); min-height: 170px; overflow: auto; scrollbar-gutter: stable;
+  padding: clamp(8px, 2vw, 16px); background: var(--pale); border: 1px solid var(--line); border-radius: 9px;
+}
+.pdf-status { color: var(--muted); padding: 18px 8px; text-align: center; font-size: 14px; }
+.pdf-page-layer canvas { display: block; margin-inline: auto; background: white; }
+.note-reader-attachment-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.note-reader-attachment-actions > .icon-button { flex: none; }
+.note-reader-attachment-actions .note-reader-attachment { min-width: 0; }
 .dialog-form { display: grid; gap: 14px; margin-top: 16px; }
 .dialog-form label { display: grid; gap: 6px; color: #384b3a; font-size: 13px; font-weight: 700; }
 .dialog-form input:not([type=file]), .dialog-form textarea {
