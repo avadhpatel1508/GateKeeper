@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowDownWideNarrow, BookOpen, ChevronDown, ChevronRight, FileText, LayoutGrid,
-  List, LogIn, LogOut, Menu, NotebookPen, Paperclip, Plus, Search, Star, Tag, X,
+  List, LogIn, LogOut, Menu, NotebookPen, Paperclip, Plus, Search, Star, Tag, Trash2, X,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { ApiError, notesApi } from './api'
@@ -9,7 +9,7 @@ import type { Note, NoteDraft, Session } from './api'
 import { demoApi } from './demo'
 import { AccountDialog, NoteDialog, NoteViewDialog, messageOf } from './Dialogs'
 
-type View = 'all' | 'favorites' | 'attachments' | `tag:${string}`
+type View = 'all' | 'favorites' | 'attachments' | 'trash' | `tag:${string}`
 type Sort = 'updated' | 'created' | 'title'
 type NotePanel = { mode: 'view' | 'edit'; note: Note } | { mode: 'create' }
 
@@ -17,6 +17,7 @@ const navItems: { id: View; label: string; icon: LucideIcon }[] = [
   { id: 'all', label: 'All notes', icon: NotebookPen },
   { id: 'favorites', label: 'Favorites', icon: Star },
   { id: 'attachments', label: 'Attachments', icon: Paperclip },
+  { id: 'trash', label: 'Trash', icon: Trash2 },
 ]
 
 const colors: Record<string, string> = { Work: 'sage', Personal: 'clay', Reading: 'blue', Ideas: 'gold', Planning: 'gold' }
@@ -46,21 +47,23 @@ function NoteCard({ note, favorite, open, toggle }: {
   note: Note
   favorite: boolean
   open: () => void
-  toggle: () => void
+  toggle?: () => void
 }) {
   const color = colors[note.tags[0]] ?? 'sage'
   const preview = note.content.length > 140
     ? note.content.slice(0, 140).replace(/\s+\S*$/, '') + '…'
     : note.content
-  const changed = new Date(note.updatedAt || note.createdAt)
+  const changed = new Date(note.deletedAt || note.updatedAt || note.createdAt)
   return (
     <article className="note-card">
       <div className="card-top">
         <span className={'note-icon ' + color}><FileText size={20} strokeWidth={1.65} aria-hidden="true" /></span>
-        <button className={'icon-button star-button' + (favorite ? ' starred' : '')} aria-pressed={favorite}
-          aria-label={'Favorite ' + note.title} onClick={toggle}>
-          <Star size={18} strokeWidth={1.7} />
-        </button>
+        {toggle && (
+          <button className={'icon-button star-button' + (favorite ? ' starred' : '')} aria-pressed={favorite}
+            aria-label={'Favorite ' + note.title} onClick={toggle}>
+            <Star size={18} strokeWidth={1.7} />
+          </button>
+        )}
       </div>
       <div className="card-copy">
         <h3>{note.title}</h3>
@@ -81,6 +84,7 @@ function NoteCard({ note, favorite, open, toggle }: {
 export default function App() {
   const [session, setSession] = useState(() => stored<Session | null>(sessionStorage, 'gatekeeper:session', null))
   const [notes, setNotes] = useState<Note[]>([])
+  const [trash, setTrash] = useState<Note[]>([])
   const [view, setView] = useState<View>('all')
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<Sort>('updated')
@@ -100,35 +104,46 @@ export default function App() {
   const tags = [...tagCounts].sort(([a], [b]) => a.localeCompare(b))
   const title = view.startsWith('tag:') ? view.slice(4) : navItems.find((item) => item.id === view)?.label ?? 'All notes'
   const term = query.trim().toLowerCase()
-  const visible = notes.filter((note) => {
+  const showingTrash = view === 'trash'
+  const CollectionHeading = showingTrash ? 'h1' : 'h2'
+  const visible = (showingTrash ? trash : notes).filter((note) => {
     if (view === 'favorites' && !favorites.includes(note._id)) return false
     if (view === 'attachments' && !note.pdfFileName) return false
     if (view.startsWith('tag:') && !note.tags.includes(view.slice(4))) return false
     return !term || [note.title, note.content, ...note.tags].some((value) => value.toLowerCase().includes(term))
   }).sort((a, b) => {
     if (sort === 'title') return a.title.localeCompare(b.title)
-    return sort === 'created' ? Date.parse(b.createdAt) - Date.parse(a.createdAt) : Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
+    if (sort === 'created') return Date.parse(b.createdAt) - Date.parse(a.createdAt)
+    return Date.parse(b.deletedAt || b.updatedAt) - Date.parse(a.deletedAt || a.updatedAt)
   })
 
   useEffect(() => {
     let current = true
-    const pending = session ? notesApi.list(session.token) : demoApi.list()
+    const pending = showingTrash
+      ? (session ? notesApi.listTrash(session.token) : demoApi.listTrash())
+      : (session ? notesApi.list(session.token) : demoApi.list())
     pending.then((result) => {
       if (!current) return
-      setNotes(result)
+      if (showingTrash) setTrash(result)
+      else setNotes(result)
       setLoad({ pending: false, error: '' })
     }, (error: unknown) => {
       if (!current) return
       if (session && error instanceof ApiError && error.status === 401) {
         store(sessionStorage, 'gatekeeper:session', null)
         setSession(null)
+        setNotes([])
+        setTrash([])
+        setView('all')
+        setQuery('')
+        setLoad({ pending: true, error: '' })
         setNotice('Your session expired. Sign in again to access your account.')
         return
       }
       setLoad({ pending: false, error: messageOf(error) })
     })
     return () => { current = false }
-  }, [session, reload])
+  }, [session, reload, showingTrash])
 
   useEffect(() => {
     document.documentElement.classList.add('m-enter-done')
@@ -155,6 +170,7 @@ export default function App() {
   }, [notice])
 
   function chooseView(next: View) {
+    if ((next === 'trash') !== showingTrash) setLoad({ pending: true, error: '' })
     setView(next)
     setQuery('')
     setMenuOpen(false)
@@ -164,6 +180,7 @@ export default function App() {
     store(sessionStorage, 'gatekeeper:session', next)
     setSession(next)
     setNotes([])
+    setTrash([])
     setLoad({ pending: true, error: '' })
     setNotePanel(null)
     setAccountOpen(false)
@@ -201,16 +218,32 @@ export default function App() {
     setNotice(id ? 'Note updated.' : 'Note created.')
   }
 
-  async function removeNote(id: string) {
-    await protect(() => session ? notesApi.remove(session.token, id) : demoApi.remove(id))
+  async function trashNote(id: string) {
+    await protect(() => session ? notesApi.trash(session.token, id) : demoApi.trash(id))
     setNotes((current) => current.filter((note) => note._id !== id))
+    setNotePanel(null)
+    setNotice('Note moved to Trash.')
+  }
+
+  async function restoreNote(id: string) {
+    const restored = await protect(() => session ? notesApi.restore(session.token, id) : demoApi.restore(id))
+    setTrash((current) => current.filter((note) => note._id !== id))
+    setNotes((current) => [restored, ...current.filter((note) => note._id !== id)])
+    setNotePanel(null)
+    setNotice('Note restored.')
+  }
+
+  async function deletePermanently(id: string) {
+    await protect(() => session ? notesApi.deletePermanently(session.token, id) : demoApi.deletePermanently(id))
+    setTrash((current) => current.filter((note) => note._id !== id))
     updateFavorites(favorites.filter((favoriteId) => favoriteId !== id))
     setNotePanel(null)
-    setNotice('Note deleted.')
+    setNotice('Note permanently deleted.')
   }
 
   function loadPdf(note: Note) {
-    return protect(() => session ? notesApi.pdf(session.token, note._id) : demoApi.pdf(note._id))
+    const trashed = Boolean(note.deletedAt)
+    return protect(() => session ? notesApi.pdf(session.token, note._id, trashed) : demoApi.pdf(note._id, trashed))
   }
 
   async function getPdf(note: Note, file?: Blob) {
@@ -278,7 +311,7 @@ export default function App() {
         </header>
 
         <main id="main" tabIndex={-1} className="main-content">
-          <section className="hero" aria-labelledby="workspace-title" data-enter data-moment="letters-assemble">
+          <section className="hero" hidden={showingTrash} aria-labelledby="workspace-title" data-enter data-moment="letters-assemble">
             <img className="banner-image" src="/notebook-banner.jpg" alt="" width="1984" height="793" fetchPriority="high" />
             <div className="banner-tint" />
             <div className="hero-copy">
@@ -288,17 +321,17 @@ export default function App() {
             </div>
           </section>
 
-          <section className="collection" aria-labelledby="collection-heading">
+          <section className={'collection' + (showingTrash ? ' trash-collection' : '')} aria-labelledby="collection-heading">
             <div className="collection-header">
               <div className="collection-heading">
-                <h2 id="collection-heading">{title}</h2>
+                <CollectionHeading id="collection-heading">{title}</CollectionHeading>
                 {!load.pending && !load.error && <span className="result-count">{visible.length} {visible.length === 1 ? 'note' : 'notes'}</span>}
               </div>
               <div className="collection-actions">
                 <label className="sort">
                   <ArrowDownWideNarrow size={16} aria-hidden="true" />
                   <select aria-label="Sort notes" value={sort} onChange={(event) => setSort(event.target.value as Sort)}>
-                    <option value="updated">Last edited</option>
+                    <option value="updated">{showingTrash ? 'Recently deleted' : 'Last edited'}</option>
                     <option value="created">Date created</option>
                     <option value="title">Title A–Z</option>
                   </select>
@@ -314,19 +347,20 @@ export default function App() {
                 </div>
               </div>
             </div>
-            {load.pending ? <div className="empty-state" role="status"><NotebookPen size={30} /><p>Loading notes…</p></div> :
+            {load.pending ? <div className="empty-state" role="status"><NotebookPen size={30} /><p>{showingTrash ? 'Loading Trash…' : 'Loading notes…'}</p></div> :
               load.error ? <div className="empty-state" role="alert"><NotebookPen size={30} /><p>{load.error}</p>
                 <button className="button secondary" onClick={() => { setLoad({ pending: true, error: '' }); setReload(reload + 1) }}>Try again</button>
               </div> : visible.length ? (
                 <div className={'note-grid layout-' + layout}>
                   {visible.map((note) => <NoteCard key={note._id} note={note} favorite={favorites.includes(note._id)}
-                    open={() => setNotePanel({ mode: 'view', note })} toggle={() => updateFavorites(favorites.includes(note._id)
+                    open={() => setNotePanel({ mode: 'view', note })} toggle={showingTrash ? undefined : () => updateFavorites(favorites.includes(note._id)
                       ? favorites.filter((id) => id !== note._id) : [...favorites, note._id])} />)}
                 </div>
               ) : <div className="empty-state">
-                <NotebookPen size={30} strokeWidth={1.6} />
-                <h3>{term ? 'No matching notes' : view === 'favorites' ? 'No favorites yet' : view === 'attachments' ? 'No PDFs yet' : 'No notes here yet'}</h3>
-                <p>{term ? 'Try a different title, tag, or keyword.' : view === 'favorites' ? 'Star a note to find it here.' :
+                {showingTrash ? <Trash2 size={30} strokeWidth={1.6} /> : <NotebookPen size={30} strokeWidth={1.6} />}
+                <h3>{term ? 'No matching notes' : showingTrash ? 'Trash is empty' : view === 'favorites' ? 'No favorites yet' : view === 'attachments' ? 'No PDFs yet' : 'No notes here yet'}</h3>
+                <p>{term ? 'Try a different title, tag, or keyword.' : showingTrash ? 'Notes you move to Trash appear here.' :
+                  view === 'favorites' ? 'Star a note to find it here.' :
                   view === 'attachments' ? 'Notes with a PDF attachment appear here.' : 'Create a note to get started.'}</p>
                 {term && <button className="button secondary" onClick={() => setQuery('')}>Clear search</button>}
               </div>}
@@ -335,12 +369,13 @@ export default function App() {
       </div>
       {notePanel?.mode === 'view' && (
         <NoteViewDialog note={notePanel.note} close={() => setNotePanel(null)}
-          edit={() => setNotePanel({ ...notePanel, mode: 'edit' })} loadPdf={loadPdf} download={getPdf} />
+          edit={() => setNotePanel({ ...notePanel, mode: 'edit' })} loadPdf={loadPdf} download={getPdf}
+          trash={trashNote} restore={restoreNote} deletePermanently={deletePermanently} />
       )}
       {notePanel && notePanel.mode !== 'view' && (
         <NoteDialog note={notePanel.mode === 'edit' ? notePanel.note : undefined}
           close={() => setNotePanel(notePanel.mode === 'edit' ? { ...notePanel, mode: 'view' } : null)}
-          save={saveNote} remove={removeNote} download={getPdf} />
+          save={saveNote} remove={trashNote} download={getPdf} />
       )}
       {accountOpen && <AccountDialog close={() => setAccountOpen(false)} signedIn={switchAccount} />}
       <div className="toast-region" role="status" aria-live="polite">{notice && <div className="toast">{notice}</div>}</div>

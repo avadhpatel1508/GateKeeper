@@ -96,10 +96,14 @@ User document (must exist in `users` collection for JWT-protected access):
 All endpoints require a valid JWT in the `Authorization: Bearer <token>` header.
 
 - POST `/api/notes` — Create a note.
-- GET `/api/notes` — List notes for authenticated user.
+- GET `/api/notes` — List active notes for authenticated user.
 - GET `/api/notes/:id` — Get a single note (must belong to user).
 - PATCH `/api/notes/:id` — Update a note (must belong to user).
-- DELETE `/api/notes/:id` — Delete a note (must belong to user).
+- DELETE `/api/notes/:id` — Move an owned note to Trash.
+- GET `/api/notes/trash` — List your trashed notes.
+- GET `/api/notes/trash/:id/pdf` — Get the PDF attachment for an owned trashed note.
+- POST `/api/notes/trash/:id/restore` — Restore an owned note and its attachment.
+- DELETE `/api/notes/trash/:id` — Permanently delete an owned trashed note.
 
 ### POST /api/notes
 
@@ -158,7 +162,9 @@ Response 200: updated note.
 
 ### DELETE /api/notes/:id
 
-Response 200: `{ success: true, message: 'Note deleted' }`
+Response 200: `{ success: true, message: 'Note moved to Trash' }`
+
+Trash retains the note and attachment until the owner restores the note or permanently deletes it. Active lists and detail routes exclude trashed notes.
 
 ## Example Curl Commands
 

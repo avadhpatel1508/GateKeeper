@@ -1,7 +1,10 @@
 const express = require('express');
 const { isObjectIdOrHexString } = require('mongoose');
 const AppError = require('../utils/appError');
-const { createNote, getNotes, getNoteById, getNotePdf, updateNote, deleteNote } = require('../controllers/noteController');
+const {
+  createNote, getNotes, getTrashedNotes, getNoteById, getNotePdf, getTrashedNotePdf,
+  updateNote, deleteNote, restoreNote, deleteTrashedNote,
+} = require('../controllers/noteController');
 const { trustGatewayUser } = require('../middleware/gatewayAuthMiddleware');
 const { createNoteValidation, updateNoteValidation } = require('../validators/noteValidator');
 
@@ -16,6 +19,10 @@ router.param('id', (req, res, next, id) => {
 
 router.post('/', createNoteValidation, createNote);
 router.get('/', getNotes);
+router.get('/trash', getTrashedNotes);
+router.get('/trash/:id/pdf', getTrashedNotePdf);
+router.post('/trash/:id/restore', restoreNote);
+router.delete('/trash/:id', deleteTrashedNote);
 router.get('/:id/pdf', getNotePdf);
 router.get('/:id', getNoteById);
 router.patch('/:id', updateNoteValidation, updateNote);

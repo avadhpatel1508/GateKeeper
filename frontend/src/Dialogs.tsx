@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode, Ref } from 'react'
-import { ArrowRight, ChevronLeft, Download, Eye, FileText, LoaderCircle, Maximize, Minimize, Paperclip, Pencil, Trash2, X } from 'lucide-react'
+import { ArrowRight, ChevronLeft, Download, Eye, FileText, LoaderCircle, Maximize, Minimize, Paperclip, Pencil, RotateCcw, Trash2, X } from 'lucide-react'
 import { accountApi } from './api'
 import type { Note, NoteDraft, Session } from './api'
 
@@ -100,14 +100,18 @@ export function AccountDialog({ close, signedIn }: { close: () => void; signedIn
 
 const noteDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 
-export function NoteViewDialog({ note, close, edit, loadPdf, download }: {
+export function NoteViewDialog({ note, close, edit, loadPdf, download, trash, restore, deletePermanently }: {
   note: Note
   close: () => void
   edit: () => void
   loadPdf: (note: Note) => Promise<Blob>
   download: (note: Note, file?: Blob) => Promise<void>
+  trash: (id: string) => Promise<void>
+  restore: (id: string) => Promise<void>
+  deletePermanently: (id: string) => Promise<void>
 }) {
   const [previewOpen, setPreviewOpen] = useState(false)
+  const [confirmRemoval, setConfirmRemoval] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const previewSurface = useRef<HTMLDivElement>(null)
   const wantsFullscreen = useRef(false)
@@ -116,7 +120,9 @@ export function NoteViewDialog({ note, close, edit, loadPdf, download }: {
   const [problem, setProblem] = useState('')
   const previewButton = useRef<HTMLButtonElement>(null)
   const backButton = useRef<HTMLButtonElement>(null)
-  const timestamp = new Date(note.updatedAt || note.createdAt)
+  const trashed = Boolean(note.deletedAt)
+  const removeLabel = trashed ? 'Delete permanently' : 'Move to Trash'
+  const timestamp = new Date(note.deletedAt || note.updatedAt || note.createdAt)
 
   useEffect(() => {
     if (previewOpen) backButton.current?.focus()
@@ -165,18 +171,29 @@ export function NoteViewDialog({ note, close, edit, loadPdf, download }: {
     }
   }
 
-  async function useAttachment(shouldDownload = false) {
+  async function run(action: () => Promise<void>) {
     setBusy(true)
     setProblem('')
     try {
-      const attachment = file ?? await loadPdf(note)
-      setFile(attachment)
-      if (shouldDownload) await download(note, attachment)
+      await action()
     } catch (error) {
       setProblem(messageOf(error))
     } finally {
       setBusy(false)
     }
+  }
+
+  function useAttachment(shouldDownload = false) {
+    return run(async () => {
+      const attachment = file ?? await loadPdf(note)
+      setFile(attachment)
+      if (shouldDownload) await download(note, attachment)
+    })
+  }
+
+  function askToRemove() {
+    setProblem('')
+    setConfirmRemoval(true)
   }
 
   function openPreview() {
@@ -198,10 +215,27 @@ export function NoteViewDialog({ note, close, edit, loadPdf, download }: {
   }
 
   return (
-    <Dialog title={previewOpen ? note.pdfFileName || 'PDF preview' : note.title}
-      close={closeNote} cancel={expanded ? exitFullscreen : closeNote}
+    <Dialog title={confirmRemoval ? removeLabel + '?' : previewOpen ? note.pdfFileName || 'PDF preview' : note.title}
+      close={closeNote} cancel={expanded ? exitFullscreen : closeNote} busy={busy && confirmRemoval}
       contentRef={previewSurface} wide={previewOpen} expanded={expanded}>
-      {previewOpen ? (
+      {confirmRemoval ? (
+        <div className="dialog-form">
+          <p className="dialog-description">{trashed
+            ? `“${note.title}” and its attachment will be permanently deleted.`
+            : `“${note.title}” and its attachment will move to Trash. You can restore them later.`}</p>
+          {problem && <p className="form-error" role="alert">{problem}</p>}
+          <div className="dialog-actions">
+            <button type="button" className="button secondary" autoFocus disabled={busy} onClick={() => {
+              setConfirmRemoval(false)
+              setProblem('')
+            }}>Cancel</button>
+            <button type="button" className="button danger" disabled={busy}
+              onClick={() => void run(() => trashed ? deletePermanently(note._id) : trash(note._id))}>
+              {removeLabel}
+            </button>
+          </div>
+        </div>
+      ) : previewOpen ? (
         <>
           <div className="pdf-dialog-actions">
             <button ref={backButton} type="button" className="button secondary" onClick={backToNote}>
@@ -233,7 +267,7 @@ export function NoteViewDialog({ note, close, edit, loadPdf, download }: {
           <div className="note-reader-toolbar">
             <div className="note-reader-meta">
               {!Number.isNaN(timestamp.getTime()) && (
-                <time dateTime={timestamp.toISOString()}>Last edited {noteDate.format(timestamp)}</time>
+                <time dateTime={timestamp.toISOString()}>{trashed ? 'Moved to Trash' : 'Last edited'} {noteDate.format(timestamp)}</time>
               )}
               {note.tags.length > 0 && (
                 <ul className="note-reader-tags" aria-label="Tags">
@@ -241,9 +275,19 @@ export function NoteViewDialog({ note, close, edit, loadPdf, download }: {
                 </ul>
               )}
             </div>
-            <button type="button" className="button secondary" disabled={busy} onClick={edit}>
-              <Pencil size={16} /> Edit note
-            </button>
+            <div className="note-reader-actions">
+              {trashed ? (
+                <button type="button" className="button secondary" disabled={busy} onClick={() => void run(() => restore(note._id))}>
+                  <RotateCcw size={16} /> Restore note
+                </button>
+              ) : (
+                <button type="button" className="button secondary" disabled={busy} onClick={edit}>
+                  <Pencil size={16} /> Edit note
+                </button>
+              )}
+              <button type="button" className="icon-button delete-button" aria-label={removeLabel}
+                disabled={busy} onClick={askToRemove}><Trash2 size={17} /></button>
+            </div>
           </div>
           <p className="note-reader-content">{note.content}</p>
           {note.pdfFileName && (
@@ -309,14 +353,14 @@ export function NoteDialog({ note, close, save, remove, download }: {
   }
 
   return (
-    <Dialog title={confirmDelete ? 'Delete note?' : note ? 'Edit note' : 'New note'} close={close} busy={busy}>
+    <Dialog title={confirmDelete ? 'Move note to Trash?' : note ? 'Edit note' : 'New note'} close={close} busy={busy}>
       {confirmDelete && note ? (
         <div className="dialog-form">
-          <p className="dialog-description">“{note.title}” and its attachment will be permanently deleted.</p>
+          <p className="dialog-description">“{note.title}” and its attachment will move to Trash. You can restore them later.</p>
           {problem && <p className="form-error" role="alert">{problem}</p>}
           <div className="dialog-actions">
             <button className="button secondary" disabled={busy} onClick={() => setConfirmDelete(false)}>Keep note</button>
-            <button className="button danger" disabled={busy} onClick={() => void run(() => remove(note._id))}>Delete note</button>
+            <button className="button danger" disabled={busy} onClick={() => void run(() => remove(note._id))}>Move to Trash</button>
           </div>
         </div>
       ) : (
@@ -353,7 +397,7 @@ export function NoteDialog({ note, close, save, remove, download }: {
           </div>
           {problem && <p className="form-error" role="alert">{problem}</p>}
           <div className="dialog-actions">
-            {note && <button type="button" className="icon-button delete-button" aria-label="Delete note" disabled={busy}
+            {note && <button type="button" className="icon-button delete-button" aria-label="Move to Trash" disabled={busy}
               onClick={() => { setConfirmDelete(true); setProblem('') }}><Trash2 size={18} /></button>}
             <button type="button" className="button secondary" onClick={close} disabled={busy}>Cancel</button>
             <button type="submit" className="button primary" disabled={busy}>

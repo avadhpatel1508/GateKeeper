@@ -59,8 +59,13 @@ async function access<T>(read: (notes: DemoNote[]) => T, write?: (notes: DemoNot
     let value: T
     request.onsuccess = () => {
       const notes = (request.result as DemoNote[] | undefined) ?? starterNotes
-      value = read(notes)
-      if (write) store.put(write(notes), 'notes')
+      try {
+        value = read(notes)
+        if (write) store.put(write(notes), 'notes')
+      } catch (error) {
+        reject(error)
+        transaction.abort()
+      }
     }
     transaction.oncomplete = () => resolve(value)
     transaction.onabort = () => reject(new Error('Could not update local demo storage.'))
@@ -71,14 +76,30 @@ function metadata({ attachment, ...note }: DemoNote): Note {
   return { ...note, pdfFileName: attachment?.name }
 }
 
+function findDemoNote(notes: DemoNote[], id: string, trashed = false) {
+  const note = notes.find((item) => item._id === id && Boolean(item.deletedAt) === trashed)
+  if (!note) throw new Error('Note not found.')
+  return note
+}
+
+function moveDemoNote(id: string, toTrash: boolean) {
+  let updated: DemoNote
+  return access((notes) => {
+    const note = findDemoNote(notes, id, !toTrash)
+    updated = { ...note, deletedAt: toTrash ? new Date().toISOString() : null }
+    return metadata(updated)
+  }, (notes) => notes.map((note) => note._id === id ? updated : note))
+}
+
 export const demoApi = {
-  list: () => access((notes) => notes.map(metadata)),
+  list: () => access((notes) => notes.filter((note) => !note.deletedAt).map(metadata)),
+  listTrash: () => access((notes) => notes.filter((note) => note.deletedAt).map(metadata)),
   async save({ attachment, ...draft }: NoteDraft, id?: string) {
     const now = new Date().toISOString()
     let result: DemoNote
     return access(
       (notes) => {
-        const previous = notes.find((note) => note._id === id)
+        const previous = id ? findDemoNote(notes, id) : undefined
         result = {
           ...draft,
           _id: previous?._id ?? crypto.randomUUID(),
@@ -91,9 +112,15 @@ export const demoApi = {
       (notes) => [result, ...notes.filter((note) => note._id !== result._id)],
     )
   },
-  remove: (id: string) => access(() => undefined, (notes) => notes.filter((note) => note._id !== id)),
-  async pdf(id: string) {
-    const file = await access((notes) => notes.find((note) => note._id === id)?.attachment)
+  async trash(id: string) {
+    await moveDemoNote(id, true)
+  },
+  restore: (id: string) => moveDemoNote(id, false),
+  deletePermanently: (id: string) => access((notes) => {
+    findDemoNote(notes, id, true)
+  }, (notes) => notes.filter((note) => note._id !== id)),
+  async pdf(id: string, trashed = false) {
+    const file = await access((notes) => findDemoNote(notes, id, trashed).attachment)
     if (!file) throw new Error('This note has no PDF.')
     return file
   },

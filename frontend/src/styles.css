@@ -125,6 +125,7 @@ svg { flex: none; }
   position: relative; isolation: isolate; display: flex; align-items: center; min-height: 246px;
   padding: 30px clamp(26px, 4vw, 58px); overflow: hidden; border-radius: 15px; background: #153728;
 }
+.hero[hidden] { display: none; }
 .banner-image, .banner-tint { position: absolute; inset: 0 0 0 auto; height: 100%; pointer-events: none; z-index: -1; }
 .banner-image { width: 66%; object-fit: cover; object-position: center 39%; }
 .banner-tint { width: 100%; background: linear-gradient(90deg, #153728 10%, #153728 26%, #153728ce 39%, transparent 68%); }
@@ -140,7 +141,8 @@ svg { flex: none; }
 .collection { margin-top: 31px; }
 .collection-header { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 17px; }
 .collection-heading { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.collection h2 { font: 480 clamp(27px, 3.1vw, 38px)/1.08 var(--display); letter-spacing: -.044em; overflow-wrap: anywhere; }
+.trash-collection { margin-top: 7px; }
+.collection :is(h1, h2) { font: 480 clamp(27px, 3.1vw, 38px)/1.08 var(--display); letter-spacing: -.044em; overflow-wrap: anywhere; }
 .result-count { flex: none; padding: 4px 8px; border: 1px solid #e0e6db; border-radius: 6px; background: #eef1e9; color: #52604e; font-size: 11px; font-weight: 700; }
 .collection-actions { display: flex; gap: 9px; align-items: center; }
 .sort {
@@ -215,6 +217,7 @@ dialog::backdrop { background: #1632257c; backdrop-filter: blur(2px); }
 .note-reader { display: grid; gap: 17px; }
 .note-reader-toolbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .note-reader-toolbar .button { flex: none; }
+.note-reader-actions { display: flex; flex: none; align-items: center; gap: 5px; }
 .note-reader-meta { display: grid; gap: 8px; min-width: 0; }
 .note-reader-meta time { color: var(--muted); font-size: 13px; }
 .note-reader-tags { display: flex; flex-wrap: wrap; gap: 5px; list-style: none; margin: 0; padding: 0; }
@@ -263,6 +266,7 @@ dialog::backdrop { background: #1632257c; backdrop-filter: blur(2px); }
 }
 .dialog-form textarea { resize: vertical; min-height: 95px; }
 .field-hint { color: var(--muted); font-size: 12px; font-weight: 450; }
+.trash-collection .sort, .trash-collection .sort select { width: 149px; }
 .attachment-row { display: flex; gap: 7px; align-items: center; min-width: 0; }
 .attachment-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #4e644f; font-size: 13px; text-align: left; }
 .attachment-name svg { vertical-align: middle; }

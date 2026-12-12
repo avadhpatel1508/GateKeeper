@@ -24,6 +24,10 @@ const noteSchema = new mongoose.Schema(
       type: [String],
       default: [],
     },
+    deletedAt: {
+      type: Date,
+      default: null,
+    },
     pdfData: {
       type: Buffer,
       default: null,

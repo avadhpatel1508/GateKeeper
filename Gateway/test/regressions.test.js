@@ -29,9 +29,9 @@ async function listen(app) {
 }
 
 function request(baseUrl, route, options = {}) {
-  const { method = 'GET', body, authenticated = true } = options;
+  const { method = 'GET', body, authenticated = true, bearerToken = token } = options;
   const headers = {};
-  if (authenticated) headers.authorization = 'Bearer ' + token;
+  if (authenticated) headers.authorization = 'Bearer ' + bearerToken;
   if (body) headers['content-type'] = 'application/json';
   return fetch(baseUrl + route, { method, headers, body: body && JSON.stringify(body) });
 }
@@ -113,7 +113,8 @@ test('registration maps a duplicate insert to 409 and reports validation fields'
 });
 
 test('note edits save without a PDF, and PDF replacements reach the download route', async (t) => {
-  const note = { _id: noteId, user: userId, async save() {} };
+  const ownerId = new Note.base.Types.ObjectId(userId);
+  const note = { _id: noteId, user: ownerId, async save() {} };
   const save = t.mock.method(note, 'save');
   t.mock.method(Note, 'findById', async () => note);
   const route = '/api/notes/' + noteId;
@@ -121,6 +122,7 @@ test('note edits save without a PDF, and PDF replacements reach the download rou
   assert.equal(edited.status, 200);
   assert.equal((await edited.json()).data.title, 'Edited title');
   assert.equal(save.mock.callCount(), 1);
+  assert.deepEqual(note.$where, { user: ownerId, deletedAt: null });
 
   const pdf = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(110_000, 1)]);
   const upload = await request(gatewayUrl, route, {
@@ -180,4 +182,86 @@ test('a read started before invalidation cannot reseed the list cache', async (t
   const cached = await request(gatewayUrl, '/api/notes');
   assert.deepEqual((await cached.json()).data, [newNote]);
   assert.equal(find.mock.callCount(), 2);
+});
+
+test('Trash isolates deleted notes, restores cached notes, and removes attachments only on permanent deletion', async (t) => {
+  cache.clear();
+  const pdf = Buffer.from('%PDF-1.7\n');
+  let stored = { _id: noteId, user: userId, title: 'Recoverable note', pdfData: pdf, pdfFileName: 'note.pdf' };
+  const otherId = '507f1f77bcf86cd799439019';
+  const otherToken = jwt.sign({ id: otherId, email: 'other@example.com', role: 'user' }, secret);
+  const matches = (filter) => stored && (!filter._id || filter._id === stored._id) && filter.user === stored.user &&
+    Boolean(stored.deletedAt) === (filter.deletedAt !== null);
+
+  t.mock.method(Note, 'findById', async () => stored);
+  t.mock.method(Note, 'find', (filter) => {
+    let omitPdf = false;
+    return {
+      select(projection) {
+        assert.equal(projection, '-pdfData');
+        omitPdf = true;
+        return this;
+      },
+      async sort() {
+        if (!matches(filter)) return [];
+        return [omitPdf ? { ...stored, pdfData: undefined } : stored];
+      },
+    };
+  });
+  t.mock.method(Note, 'updateOne', async (filter, update) => {
+    if (!matches(filter)) return { matchedCount: 0 };
+    Object.assign(stored, update.$set);
+    return { matchedCount: 1 };
+  });
+  t.mock.method(Note, 'findOneAndUpdate', (filter, update) => ({
+    async select() {
+      if (!matches(filter)) return null;
+      Object.assign(stored, update.$set);
+      return { ...stored, pdfData: undefined };
+    },
+  }));
+  t.mock.method(Note, 'deleteOne', async (filter) => {
+    if (!matches(filter)) return { deletedCount: 0 };
+    stored = null;
+    return { deletedCount: 1 };
+  });
+
+  const activeRoute = '/api/notes/' + noteId;
+  const trashRoute = '/api/notes/trash/' + noteId;
+  async function call(route, status = 200, method = 'GET', options = {}) {
+    const response = await request(gatewayUrl, route, { method, ...options });
+    assert.equal(response.status, status, method + ' ' + route);
+    return response;
+  }
+
+  assert.equal((await (await call('/api/notes')).json()).count, 1);
+  await (await call(trashRoute, 404, 'DELETE')).json();
+  await (await call(activeRoute, 200, 'DELETE')).json();
+  assert.equal((await (await call('/api/notes')).json()).count, 0);
+  await (await call(activeRoute, 404)).json();
+  await (await call(activeRoute + '/pdf', 404)).json();
+  await (await call(activeRoute, 404, 'PATCH', { body: { title: 'Edited' } })).json();
+
+  const list = await (await call('/api/notes/trash')).json();
+  assert.equal(list.count, 1);
+  assert.ok(list.data[0].deletedAt);
+  assert.equal(list.data[0].pdfFileName, 'note.pdf');
+  assert.equal(list.data[0].pdfData, undefined);
+  assert.deepEqual(Buffer.from(await (await call(trashRoute + '/pdf')).arrayBuffer()), pdf);
+
+  assert.equal((await (await call('/api/notes/trash', 200, 'GET', { bearerToken: otherToken })).json()).count, 0);
+  await (await call(trashRoute + '/restore', 403, 'POST', { bearerToken: otherToken })).json();
+
+  const restored = await (await call(trashRoute + '/restore', 200, 'POST')).json();
+  assert.equal(restored.data._id, noteId);
+  assert.equal(restored.data.deletedAt, null);
+  assert.equal((await (await call('/api/notes')).json()).count, 1);
+  assert.equal((await (await call('/api/notes/trash')).json()).count, 0);
+  assert.deepEqual(Buffer.from(await (await call(activeRoute + '/pdf')).arrayBuffer()), pdf);
+
+  await (await call(activeRoute, 200, 'DELETE')).json();
+  await (await call(trashRoute, 200, 'DELETE')).json();
+  await (await call(trashRoute + '/restore', 404, 'POST')).json();
+  assert.equal((await (await call('/api/notes/trash')).json()).count, 0);
+  assert.equal(stored, null);
 });

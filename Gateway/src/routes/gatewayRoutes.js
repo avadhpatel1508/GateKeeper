@@ -56,6 +56,10 @@ router.get(
 );
 
 router.get('/notes', validateJwt, rateLimiter, cacheNotesListMiddleware, (req, res, next) => forwardToNotesService(req, res, next, { shouldCache: true }));
+router.get('/notes/trash', validateJwt, rateLimiter, (req, res, next) => forwardToNotesService(req, res, next));
+router.get('/notes/trash/:id/pdf', validateJwt, rateLimiter, (req, res, next) => forwardToNotesService(req, res, next, { download: true }));
+router.post('/notes/trash/:id/restore', validateJwt, rateLimiter, (req, res, next) => forwardToNotesService(req, res, next, { shouldInvalidate: true }));
+router.delete('/notes/trash/:id', validateJwt, rateLimiter, (req, res, next) => forwardToNotesService(req, res, next));
 router.get('/notes/:id/pdf', validateJwt, rateLimiter, (req, res, next) => forwardToNotesService(req, res, next, { download: true }));
 router.get('/notes/:id', validateJwt, rateLimiter, (req, res, next) => forwardToNotesService(req, res, next));
 router.post('/notes', validateJwt, rateLimiter, parseNoteBody, (req, res, next) => forwardToNotesService(req, res, next, { shouldInvalidate: true }));

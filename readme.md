@@ -177,12 +177,16 @@ node src/server.js
 | `POST` | `/api/auth/register` | Register a new user and receive JWT | No |
 | `POST` | `/api/auth/login` | Log in with credentials and receive JWT | No |
 | `GET` | `/api/auth/profile` | Retrieve profile of authenticated user | Yes (`Bearer <token>`) |
-| `GET` | `/api/notes` | Get all notes for user (Redis-cached) | Yes (`Bearer <token>`) |
+| `GET` | `/api/notes` | Get active notes for the user (Redis-cached) | Yes (`Bearer <token>`) |
 | `POST` | `/api/notes` | Create a new note (Invalidates cache) | Yes (`Bearer <token>`) |
 | `GET` | `/api/notes/:id` | Get note by ID | Yes (`Bearer <token>`) |
 | `GET` | `/api/notes/:id/pdf` | Download the note’s PDF | Yes (`Bearer <token>`) |
 | `PATCH` | `/api/notes/:id` | Update note by ID (Invalidates cache) | Yes (`Bearer <token>`) |
-| `DELETE` | `/api/notes/:id` | Delete note by ID (Invalidates cache) | Yes (`Bearer <token>`) |
+| `DELETE` | `/api/notes/:id` | Move a note to Trash | Yes (`Bearer <token>`) |
+| `GET` | `/api/notes/trash` | List your trashed notes | Yes (`Bearer <token>`) |
+| `GET` | `/api/notes/trash/:id/pdf` | Get a trashed note’s PDF | Yes (`Bearer <token>`) |
+| `POST` | `/api/notes/trash/:id/restore` | Restore a note and its attachment | Yes (`Bearer <token>`) |
+| `DELETE` | `/api/notes/trash/:id` | Permanently delete a trashed note | Yes (`Bearer <token>`) |
 
 ### Health checks
 
@@ -193,7 +197,7 @@ node src/server.js
 ## Development Notes
 
 - **Gateway Forwarding & Headers**: The gateway verifies client JWTs and forwards the Bearer token. The auth and notes services independently verify that token before using its identity claims.
-- **Cache Management**: The gateway caches the notes list per user (`notes:user:<userId>`) with a 300s TTL. A successful write through the gateway (`POST`, `PATCH`, `DELETE`) invalidates the user’s cached list.
+- **Cache Management**: The gateway caches the notes list per user (`notes:user:<userId>`) with a 300s TTL. Creating, editing, moving to Trash, or restoring a note through the gateway invalidates the user’s active list. The Trash list is fetched directly from the notes service.
 - **PDF Attachments**: Note creation and updates accept a base64-encoded `pdf` up to 8 MiB and an optional `pdfFileName`. The maximum JSON request size for a note write is 12 MiB.
 - **Rate Limiting**: Rate limiting tracks requests in Redis using `rate:user:<userId>` for authenticated requests and `rate:anon:<ip>` for unauthenticated calls.
 - **Benchmarking**: You can test cache latency improvement by running `node scripts/benchmark-latency.js` inside the `Gateway` directory.
