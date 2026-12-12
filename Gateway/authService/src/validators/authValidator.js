@@ -7,7 +7,7 @@ const validate = (req, res, next) => {
     return res.status(400).json({
       success: false,
       errors: errors.array().map((error) => ({
-        field: error.param,
+        field: error.path,
         message: error.msg,
       })),
     });
@@ -20,7 +20,7 @@ const registerValidation = [
   body('name').trim().isLength({ min: 2, max: 50 }).withMessage('Name must be between 2 and 50 characters'),
   body('email').isEmail().withMessage('Please provide a valid email'),
   body('password').isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
-  body('role').optional().isIn(['user', 'admin']).withMessage('Role must be either user or admin'),
+  body('role').optional().equals('user').withMessage('Public registration only supports the user role'),
   validate,
 ];
 

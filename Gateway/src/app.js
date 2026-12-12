@@ -13,7 +13,6 @@ dotenv.config();
 const app = express();
 
 app.use(helmet());
-app.use(express.json());
 app.use(
   morgan('combined', {
     stream: { write: (msg) => logger.http(msg.trim()) },

@@ -19,14 +19,14 @@ const signToken = (user) => {
 
 const register = async (req, res, next) => {
   try {
-    const { name, email, password, role } = req.body;
+    const { name, email, password } = req.body;
 
     const existingUser = await User.findOne({ email });
     if (existingUser) {
       return next(new AppError(409, 'User with this email already exists'));
     }
 
-    const user = await User.create({ name, email, password, role });
+    const user = await User.create({ name, email, password });
     const token = signToken(user);
 
     logger.info(`User registered: ${user.email}`);
@@ -43,7 +43,10 @@ const register = async (req, res, next) => {
       },
     });
   } catch (error) {
-    next(error);
+    if (error.code === 11000) {
+      return next(new AppError(409, 'User with this email already exists'));
+    }
+    return next(error);
   }
 };
 

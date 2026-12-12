@@ -39,7 +39,7 @@ src/
 - `src/controllers/noteController.js`: CRUD logic for notes.
 - `src/routes/noteRoutes.js`: Route definitions and protection.
 - `src/middleware/errorHandler.js`: Centralized error responses.
-- `src/middleware/gatewayAuthMiddleware.js`: Validates gateway user headers and direct JWTs.
+- `src/middleware/gatewayAuthMiddleware.js`: Verifies the Bearer JWT for protected endpoints.
 - `src/validators/noteValidator.js`: Validation rules for create/update.
 - `src/utils/appError.js`: Standard error class.
 

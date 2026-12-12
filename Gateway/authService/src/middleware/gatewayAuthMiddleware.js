@@ -2,37 +2,25 @@ const jwt = require('jsonwebtoken');
 const AppError = require('../utils/appError');
 
 const trustGatewayUser = (req, res, next) => {
-  const userId = req.headers['x-user-id'];
-  const userEmail = req.headers['x-user-email'];
-  const userRole = req.headers['x-user-role'];
+  const match = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization || '');
+  if (!match) return next(new AppError(401, 'Bearer token required'));
 
-  if (userId && userEmail) {
-    req.user = {
-      id: userId,
-      email: userEmail,
-      role: userRole || 'user',
-    };
-    return next();
-  }
-
-  // Fallback: Check if Authorization header with Bearer JWT is passed directly
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.split(' ')[1];
-    try {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
-      req.user = {
-        id: decoded.id,
-        email: decoded.email,
-        role: decoded.role || 'user',
-      };
-      return next();
-    } catch (err) {
-      return next(new AppError(401, 'Invalid or expired token'));
+  try {
+    const decoded = jwt.verify(match[1], process.env.JWT_SECRET, { algorithms: ['HS256'] });
+    if (typeof decoded.id !== 'string' || !/^[a-f0-9]{24}$/i.test(decoded.id) ||
+        typeof decoded.email !== 'string' || !decoded.email) {
+      return next(new AppError(401, 'Invalid token identity'));
     }
+    req.user = {
+      id: decoded.id,
+      email: decoded.email,
+      role: decoded.role || 'user',
+    };
+  } catch (error) {
+    return next(new AppError(401, 'Invalid or expired token'));
   }
 
-  return next(new AppError(401, 'Missing gateway authentication headers'));
+  return next();
 };
 
 module.exports = { trustGatewayUser };

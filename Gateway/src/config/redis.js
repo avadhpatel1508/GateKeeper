@@ -2,8 +2,6 @@ require("dotenv").config();
 
 const redis = require("redis");
 
-console.log("REDIS_URL:", process.env.REDIS_URL);
-
 const client = redis.createClient({
   url: process.env.REDIS_URL,
 });

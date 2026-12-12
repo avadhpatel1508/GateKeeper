@@ -1,10 +1,26 @@
+const { randomUUID } = require('node:crypto');
 const axios = require('axios');
 const redisClient = require('../config/redis');
 const logger = require('../config/logger');
 
 const CACHE_TTL_SECONDS = 300;
+const UPSTREAM_TIMEOUT_MS = 10000;
 
-const getUserId = (req) => req.user?.id || req.user?._id || req.headers['x-user-id'];
+// A miss marker identifies the cache generation until a write invalidates it.
+const READ_OR_MARK_MISS = [
+  'local value = redis.call("GET", KEYS[1])',
+  'if value then return value end',
+  'redis.call("SET", KEYS[1], ARGV[1], "EX", ARGV[2])',
+  'return ARGV[1]',
+].join('\n');
+
+const STORE_IF_CURRENT = [
+  'if redis.call("GET", KEYS[1]) ~= ARGV[1] then return 0 end',
+  'redis.call("SET", KEYS[1], ARGV[2], "EX", ARGV[3])',
+  'return 1',
+].join('\n');
+
+const getUserId = (req) => req.user?.id;
 
 const getRoute = (req) => req.originalUrl || req.path || '/';
 
@@ -30,74 +46,64 @@ const getCacheKey = (req) => {
 const cacheNotesListMiddleware = async (req, res, next) => {
   if (!isCacheableNotesListRequest(req)) return next();
 
-  const cacheKey = getCacheKey(req);
+  const cacheKey = getCacheKey(req);  
   if (!cacheKey) return next();
 
   try {
-    const cachedValue = await redisClient.get(cacheKey);
+    const cachedValue = await redisClient.eval(READ_OR_MARK_MISS, {
+      keys: [cacheKey],
+      arguments: ['miss:' + randomUUID(), String(CACHE_TTL_SECONDS)],
+    });
 
-    if (cachedValue !== null) {
+    if (!cachedValue.startsWith('miss:')) {
+      const payload = JSON.parse(cachedValue);
       logCacheEvent('HIT', req);
-      return res.status(200).json(JSON.parse(cachedValue));
+      return res.status(200).json(payload);
     }
 
     logCacheEvent('MISS', req);
     req.cacheKey = cacheKey;
-    req.cacheEnabled = true;
+    req.cacheMarker = cachedValue;
     return next();
   } catch (error) {
     logger.warn(`Redis cache unavailable for notes list request: ${error.message}`);
-    req.cacheEnabled = false;
     return next();
   }
 };
 
 const storeNotesListInCache = async (req, payload) => {
-  if (!req.cacheEnabled || !req.cacheKey) return;
+  if (!req.cacheMarker || !req.cacheKey) return;
 
   try {
-    await redisClient.setEx(req.cacheKey, CACHE_TTL_SECONDS, JSON.stringify(payload));
-    logCacheEvent('STORE', req);
+    const stored = await redisClient.eval(STORE_IF_CURRENT, {
+      keys: [req.cacheKey],
+      arguments: [req.cacheMarker, JSON.stringify(payload), String(CACHE_TTL_SECONDS)],
+    });
+    if (stored) logCacheEvent('STORE', req);
   } catch (error) {
     logger.warn(`Unable to store notes list in cache: ${error.message}`);
   }
 };
 
 const invalidateUserCache = async (req) => {
-  const userId = getUserId(req);
-  if (!userId) return;
+  const cacheKey = getCacheKey(req);
+  if (!cacheKey) return;
 
   try {
-    const listKey = `notes:user:${userId}`;
-    const detailPattern = `note:user:${userId}:*`;
-    const matchingKeys = await redisClient.keys(detailPattern);
-    const keysToDelete = [listKey, ...matchingKeys];
-
-    if (keysToDelete.length > 0) {
-      await redisClient.del(keysToDelete);
-    }
-
-    logCacheEvent('INVALIDATE', req, { details: `keys=${keysToDelete.join(',')}` });
+    await redisClient.del(cacheKey);
+    logCacheEvent('INVALIDATE', req);
   } catch (error) {
     logger.warn(`Unable to invalidate notes cache: ${error.message}`);
   }
 };
 
 const forwardToNotesService = async (req, res, next, options = {}) => {
-  const { shouldCache = false, shouldInvalidate = false } = options;
+  const { shouldCache = false, shouldInvalidate = false, download = false } = options;
   const notesServiceUrl = process.env.NOTES_SERVICE_URL || 'http://localhost:5002';
 
   try {
-    const headers = {
-      'content-type': req.headers['content-type'] || 'application/json',
-      'x-user-id': req.user?.id || req.user?._id || req.headers['x-user-id'] || '',
-      'x-user-email': req.user?.email || req.headers['x-user-email'] || '',
-      'x-user-role': req.user?.role || req.headers['x-user-role'] || 'user',
-    };
-
-    if (req.headers.authorization) {
-      headers.authorization = req.headers.authorization;
-    }
+    const headers = { authorization: req.headers.authorization };
+    if (req.headers['content-type']) headers['content-type'] = req.headers['content-type'];
 
     const response = await axios({
       method: req.method,
@@ -105,27 +111,35 @@ const forwardToNotesService = async (req, res, next, options = {}) => {
       headers,
       data: req.method !== 'GET' && req.method !== 'HEAD' ? req.body : undefined,
       validateStatus: () => true,
+      timeout: UPSTREAM_TIMEOUT_MS,
+      maxRedirects: 0,
+      responseType: download ? 'arraybuffer' : 'json',
     });
 
     if (res.headersSent) return;
 
+    if (download) {
+      const contentType = response.headers['content-type'];
+      const disposition = response.headers['content-disposition'];
+      if (contentType) res.set('Content-Type', contentType);
+      if (disposition) res.set('Content-Disposition', disposition);
+      return res.status(response.status).send(response.data);
+    }
+
     if (response.status >= 200 && response.status < 300) {
-      if (shouldCache && req.cacheEnabled && req.cacheKey) {
-        await storeNotesListInCache(req, response.data);
-      }
-
-      if (shouldInvalidate) {
-        await invalidateUserCache(req);
-      }
-
-      return res.status(response.status).json(response.data);
+      if (shouldCache) await storeNotesListInCache(req, response.data);
+      if (shouldInvalidate) await invalidateUserCache(req);
     }
 
     return res.status(response.status).json(response.data);
   } catch (error) {
     logger.error(`Gateway failed to forward notes request: ${error.message}`);
     if (!res.headersSent) {
-      return res.status(502).json({ success: false, error: 'Bad gateway' });
+      const timedOut = error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT';
+      return res.status(timedOut ? 504 : 502).json({
+        success: false,
+        error: timedOut ? 'Notes service timed out' : 'Bad gateway',
+      });
     }
   }
 };

@@ -37,7 +37,7 @@ src/
 - src/config/logger.js: Configures Winston logging to console and file.
 - src/controllers/authController.js: Handles registration, login, and profile logic.
 - src/middleware/errorHandler.js: Centralized error handling.
-- src/middleware/gatewayAuthMiddleware.js: Validates gateway user headers and direct JWTs.
+- src/middleware/gatewayAuthMiddleware.js: Verifies the Bearer JWT for protected endpoints.
 - src/models/User.js: Mongoose user schema with bcrypt hashing.
 - src/routes/authRoutes.js: Exposes the authentication routes.
 - src/validators/authValidator.js: Validates request bodies.

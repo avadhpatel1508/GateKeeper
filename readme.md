@@ -4,7 +4,7 @@ GateKeeper is a backend-focused project built around an Express API gateway and 
 
 ## Features
 
-- **API Gateway**: Centralized entry point with request routing, HTTP proxying, JWT validation, and context forwarding via custom headers (`X-User-Id`, `X-User-Email`, `X-User-Role`).
+- **API Gateway**: Centralized entry point with request routing, HTTP proxying, JWT validation, and Bearer token forwarding.
 - **Redis Rate Limiting**: Request rate limiting (1500 requests/hour per user or IP) with rate limit headers (`X-RateLimit-Limit`, `X-RateLimit-Remaining`, `Retry-After`).
 - **Redis Response Caching**: Automatic caching of user notes lists with a 300-second TTL and instant cache invalidation upon create, update, or delete actions.
 - **Authentication Service**: User registration, login with bcrypt password hashing, input validation (`express-validator`), JWT token issuance, and authenticated user profile retrieval.
@@ -73,7 +73,7 @@ GateKeeper/
 
 Before running the project, make sure you have:
 
-- Node.js 18 or newer
+- Node.js 20.19 or newer
 - npm 9 or newer
 - MongoDB running locally or a valid MongoDB Atlas connection string
 - Redis running locally (port 6379) or a cloud-hosted Redis instance
@@ -187,6 +187,7 @@ node src/server.js
 | `GET` | `/api/notes` | Get all notes for user (Redis-cached) | Yes (`Bearer <token>`) |
 | `POST` | `/api/notes` | Create a new note (Invalidates cache) | Yes (`Bearer <token>`) |
 | `GET` | `/api/notes/:id` | Get note by ID | Yes (`Bearer <token>`) |
+| `GET` | `/api/notes/:id/pdf` | Download the note’s PDF | Yes (`Bearer <token>`) |
 | `PATCH` | `/api/notes/:id` | Update note by ID (Invalidates cache) | Yes (`Bearer <token>`) |
 | `DELETE` | `/api/notes/:id` | Delete note by ID (Invalidates cache) | Yes (`Bearer <token>`) |
 
@@ -198,8 +199,9 @@ node src/server.js
 
 ## Development Notes
 
-- **Gateway Forwarding & Headers**: The gateway verifies client JWTs and attaches user context headers (`X-User-Id`, `X-User-Email`, `X-User-Role`) before forwarding requests to backend microservices.
-- **Cache Management**: The gateway caches the notes list per user (`notes:user:<userId>`) with a 300s TTL. Any write operation (`POST`, `PATCH`, `DELETE`) automatically triggers cache invalidation for that user.
+- **Gateway Forwarding & Headers**: The gateway verifies client JWTs and forwards the Bearer token. The auth and notes services independently verify that token before using its identity claims.
+- **Cache Management**: The gateway caches the notes list per user (`notes:user:<userId>`) with a 300s TTL. A successful write through the gateway (`POST`, `PATCH`, `DELETE`) invalidates the user’s cached list.
+- **PDF Attachments**: Note creation and updates accept a base64-encoded `pdf` up to 8 MiB and an optional `pdfFileName`. The maximum JSON request size for a note write is 12 MiB.
 - **Rate Limiting**: Rate limiting tracks requests in Redis using `rate:user:<userId>` for authenticated requests and `rate:anon:<ip>` for unauthenticated calls.
 - **Benchmarking**: You can test cache latency improvement by running `node scripts/benchmark-latency.js` inside the `Gateway` directory.
 
