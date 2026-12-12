@@ -1,218 +1,133 @@
 # GateKeeper
 
-GateKeeper is a backend-focused project built around an Express API gateway and two microservices for authentication and note management. It demonstrates a scalable service-oriented architecture where client requests flow through an API gateway featuring JWT authentication, Redis-based rate limiting, response caching with automatic invalidation, and request proxying before reaching the appropriate backend service.
+GateKeeper is a full-stack notes workspace. A React and TypeScript frontend connects to an Express API gateway that routes requests to separate Auth and Notes services. MongoDB stores accounts, notes, and PDF attachments. Redis handles rate limiting and caches each user's active notes list.
+
+[Open the live app](https://gatekeeper-avadh.vercel.app/)
 
 ## Features
 
-- **API Gateway**: Centralized entry point with request routing, HTTP proxying, JWT validation, and Bearer token forwarding.
-- **Redis Rate Limiting**: Request rate limiting (1500 requests/hour per user or IP) with rate limit headers (`X-RateLimit-Limit`, `X-RateLimit-Remaining`, `Retry-After`).
-- **Redis Response Caching**: Automatic caching of user notes lists with a 300-second TTL and instant cache invalidation upon create, update, or delete actions.
-- **Authentication Service**: User registration, login with bcrypt password hashing, input validation (`express-validator`), JWT token issuance, and authenticated user profile retrieval.
-- **Notes Service**: Complete CRUD operations for user-isolated notes, request validation, and gateway-trusted user header integration.
-- **Structured Logging & Error Handling**: Winston and Morgan logging across gateway and microservices, plus centralized error handling with custom `AppError` responses.
-- **Latency Benchmarking**: Built-in benchmark script to measure Redis caching performance gains over backend round trips.
+- Create, edit, search, and tag notes. Mark favorites and switch between grid and list views.
+- Attach a PDF up to 8 MiB, read it in the browser with zoom and full-screen controls, or download it.
+- Move notes to Trash, preview their PDFs, restore them, or permanently delete them.
+- Try the workspace in demo mode with browser-local storage, or sign in to access notes saved to your account. Demo notes stay in the browser where they were created.
+- Authenticate with a bearer JWT issued by the Auth service. The gateway and downstream services verify tokens on protected routes.
+- Rate-limit requests in Redis to 1,500 per hour per authenticated user or anonymous IP. Cache each active notes list for 300 seconds and invalidate it on create, edit, trash, or restore.
 
-## Tech Stack
+## Architecture
 
-- **Backend Framework**: Node.js, Express
-- **Authentication & Security**: JWT (`jsonwebtoken`), `bcrypt`, `helmet`, `express-validator`
-- **Database**: MongoDB (Mongoose)
-- **Caching & Throttling**: Redis (`redis` v4/v6 client)
-- **Proxying & HTTP Client**: `http-proxy-middleware`, `axios`
-- **Logging & Monitoring**: Winston, Morgan
-
-## Project Structure
-
-```text
-GateKeeper/
-├── Gateway/
-│   ├── authService/
-│   │   ├── src/
-│   │   │   ├── config/
-│   │   │   ├── controllers/
-│   │   │   ├── middleware/
-│   │   │   ├── models/
-│   │   │   ├── routes/
-│   │   │   ├── utils/
-│   │   │   ├── validators/
-│   │   │   ├── app.js
-│   │   │   └── server.js
-│   │   ├── package.json
-│   │   ├── README.md
-│   │   └── .env
-│   ├── noteService/
-│   │   ├── src/
-│   │   │   ├── config/
-│   │   │   ├── controllers/
-│   │   │   ├── middleware/
-│   │   │   ├── models/
-│   │   │   ├── routes/
-│   │   │   ├── utils/
-│   │   │   ├── validators/
-│   │   │   ├── app.js
-│   │   │   └── server.js
-│   │   ├── package.json
-│   │   ├── README.md
-│   │   └── .env
-│   ├── scripts/
-│   │   └── benchmark-latency.js
-│   ├── src/
-│   │   ├── config/
-│   │   ├── middleware/
-│   │   ├── routes/
-│   │   ├── utils/
-│   │   ├── app.js
-│   │   └── server.js
-│   ├── package.json
-│   └── .env
-├── LICENSE
-└── readme.md
+```mermaid
+flowchart LR
+    UI["React + TypeScript"] -->|"/api/*"| Gateway["Express API gateway"]
+    Gateway --> Auth["Auth service"]
+    Gateway --> Notes["Notes service"]
+    Gateway --> Redis["Redis"]
+    Auth --> Mongo["MongoDB"]
+    Notes --> Mongo
 ```
 
-## Prerequisites
+| Directory | Role |
+| --- | --- |
+| [`frontend/`](frontend/) | Vite frontend, demo storage, and PDF viewer |
+| [`Gateway/`](Gateway/) | API routing, JWT validation, rate limiting, and caching |
+| [`Gateway/authService/`](Gateway/authService/) | Registration, login, password hashing, and profiles |
+| [`Gateway/noteService/`](Gateway/noteService/) | User-scoped notes, PDF attachments, and Trash |
 
-Before running the project, make sure you have:
+## Run locally
 
-- Node.js 20.19 or newer
-- npm 9 or newer
-- MongoDB running locally or a valid MongoDB Atlas connection string
-- Redis running locally (port 6379) or a cloud-hosted Redis instance
-- Git
+Use Node.js 22.13 or newer and npm. For signed-in mode, run MongoDB and Redis locally or use MongoDB Atlas and Redis Cloud.
 
-## Environment Variables
+### Demo mode
 
-Create a `.env` file in each service folder using the examples below.
+From the repository root, run the commands below and open [localhost:5173](http://localhost:5173).
 
-### Gateway
-
-Copy [Gateway/.env.example](Gateway/.env.example) to `Gateway/.env` and set `JWT_SECRET` to the same secret used by the auth and notes services.
-
-For Redis Cloud, set `REDIS_URL` in `Gateway/.env` to the full connection URL from your provider, including the username and password. Paste the URL itself, without the `redis-cli -u` prefix. Use the scheme supplied by the provider (`redis://` or `rediss://`). Restart the gateway after changing it.
-
-For local Redis, use `REDIS_URL=redis://127.0.0.1:6379`. The gateway also uses this address when `REDIS_URL` is absent. Keep credentials in the ignored `.env` file.
-
-### Auth Service
-
-File: `Gateway/authService/.env`
-
-```env
-PORT=5001
-NODE_ENV=development
-MONGO_URI=mongodb://127.0.0.1:27017/gatekeeper-auth
-JWT_SECRET=change_this_to_a_long_random_secret
-JWT_EXPIRES_IN=7d
-LOG_LEVEL=info
+```sh
+npm ci --prefix frontend
+npm run dev --prefix frontend
 ```
 
-### Notes Service
+### Signed-in mode
 
-File: `Gateway/noteService/.env`
+1. Install the backend dependencies from the repository root.
 
-```env
-PORT=5002
-NODE_ENV=development
-MONGO_URI=mongodb://127.0.0.1:27017/gatekeeper-notes
-JWT_SECRET=change_this_to_a_long_random_secret
-JWT_EXPIRES_IN=7d
-LOG_LEVEL=info
+   ```sh
+   npm ci --prefix Gateway
+   npm ci --prefix Gateway/authService
+   npm ci --prefix Gateway/noteService
+   ```
+
+2. Create the backend environment files. Generate one long random `JWT_SECRET` and use the same value in all three files.
+
+   | File | Local configuration |
+   | --- | --- |
+   | `Gateway/.env` | Copy [`Gateway/.env.example`](Gateway/.env.example) and set `JWT_SECRET`. Defaults point to Auth on port `5001`, Notes on port `5002`, and Redis at `redis://127.0.0.1:6379`. |
+   | `Gateway/authService/.env` | Set `PORT=5001`, `MONGO_URI=mongodb://127.0.0.1:27017/gatekeeper-auth`, and `JWT_SECRET`. |
+   | `Gateway/noteService/.env` | Set `PORT=5002`, `MONGO_URI=mongodb://127.0.0.1:27017/gatekeeper-notes`, and `JWT_SECRET`. |
+
+   For MongoDB Atlas, use the Atlas connection strings in the Auth and Notes files. For Redis Cloud, set the provider's full connection URL as `REDIS_URL` in the Gateway file. Enter the URL by itself and preserve its `redis://` or `rediss://` scheme.
+
+3. Start each backend service in its own terminal. Run each row from the repository root.
+
+   | Terminal | Commands |
+   | --- | --- |
+   | Auth | `cd Gateway/authService`, then `npm start` |
+   | Notes | `cd Gateway/noteService`, then `npm start` |
+   | Gateway | `cd Gateway`, then `node src/server.js` |
+
+4. Start the frontend as shown above, then choose **Create an account** or **Sign in**. Vite proxies `/api` to `http://localhost:3000`. If you change the gateway port, set `GATEWAY_URL` in `frontend/.env.local` and restart Vite.
+
+Verify the backend at the [Gateway](http://localhost:3000/health), [Auth](http://localhost:5001/health), and [Notes](http://localhost:5002/health) health endpoints.
+
+## Deploy to Vercel and Render
+
+1. On Render, create three Node web services from this repository using the settings below. For each service, use `npm ci` as the build command, `node src/server.js` as the start command, and `/health` as the health check path. Set `NODE_VERSION=22.14.0` and `NODE_ENV=production`. Render supplies `PORT`.
+
+   | Service | Root directory | Environment variables |
+   | --- | --- | --- |
+   | Auth | `Gateway/authService` | `MONGO_URI`, `JWT_SECRET` |
+   | Notes | `Gateway/noteService` | `MONGO_URI`, `JWT_SECRET` |
+   | Gateway | `Gateway` | `AUTH_SERVICE_URL`, `NOTES_SERVICE_URL`, `REDIS_URL`, `JWT_SECRET` |
+
+2. Deploy Auth and Notes first. Set their Render HTTPS origins as `AUTH_SERVICE_URL` and `NOTES_SERVICE_URL` on the gateway. Use the same JWT secret on all three services.
+3. On Vercel, set the root directory to `frontend` and select Node.js 22.x. Set `GATEWAY_URL` to the Render gateway's HTTPS origin without an `/api` suffix. The [Vercel configuration](frontend/vercel.ts) builds the Vite app and rewrites `/api/*` to the gateway. Apply the variable to each environment you deploy.
+4. Check the gateway's `/health` endpoint. Open the frontend and verify sign-in, note creation, and PDF preview.
+
+On Render Free, the first backend request after inactivity can take about a minute. If a request returns Bad Gateway or times out, check the gateway and relevant service at `/health`, then retry once they respond. [Render Free service behavior](https://render.com/docs/free#spinning-down-on-idle)
+
+## Gateway API
+
+Send `Authorization: Bearer <token>` with profile and notes requests. Registration and login return a token and a user profile.
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/auth/register` | Create an account |
+| `POST` | `/api/auth/login` | Sign in |
+| `GET` | `/api/auth/profile` | Retrieve the signed-in user's profile |
+| `GET` | `/api/notes` | List active notes |
+| `POST` | `/api/notes` | Create a note |
+| `GET` | `/api/notes/:id` | Retrieve a note |
+| `PATCH` | `/api/notes/:id` | Update a note |
+| `DELETE` | `/api/notes/:id` | Move a note to Trash |
+| `GET` | `/api/notes/:id/pdf` | Retrieve a note's PDF |
+| `GET` | `/api/notes/trash` | List trashed notes |
+| `GET` | `/api/notes/trash/:id/pdf` | Retrieve a trashed note's PDF |
+| `POST` | `/api/notes/trash/:id/restore` | Restore a trashed note |
+| `DELETE` | `/api/notes/trash/:id` | Permanently delete a trashed note |
+
+For uploads, send a base64-encoded `pdf` and an optional `pdfFileName` in the note's JSON body. The API accepts up to 8 MiB of decoded PDF data and a 12 MiB JSON body.
+
+## Development checks
+
+From the repository root:
+
+```sh
+npm test --prefix Gateway
+npm run build --prefix frontend
 ```
 
-> For MongoDB Atlas, set `MONGO_URI` in the auth and notes service environments. Use the same `JWT_SECRET` for all three services.
+With Redis configured, run `node scripts/benchmark-latency.js` from `Gateway/` to compare a simulated backend call with a Redis cache hit.
 
-## Quick Start
-
-### 1) Clone and install dependencies
-
-```bash
-git clone <your-repo-url>
-cd GateKeeper
-
-# Install Gateway dependencies
-cd Gateway && npm install
-
-# Install Auth Service dependencies
-cd authService && npm install
-
-# Install Notes Service dependencies
-cd ../noteService && npm install
-cd ..
-```
-
-### 2) Start the backend services
-
-Open three terminal windows and start each service:
-
-```bash
-# Terminal 1 - API Gateway
-cd Gateway
-node src/server.js
-```
-
-```bash
-# Terminal 2 - Auth Service
-cd Gateway/authService
-node src/server.js
-```
-
-```bash
-# Terminal 3 - Notes Service
-cd Gateway/noteService
-node src/server.js
-```
-
-### 3) Open the services
-
-- Gateway Base: http://localhost:3000
-- Gateway Health: http://localhost:3000/health
-- Gateway Docs: http://localhost:3000/docs
-- Auth Service Health: http://localhost:5001/health
-- Notes Service Health: http://localhost:5002/health
-
-## API Overview
-
-### Gateway endpoints
-
-| Method | Endpoint | Description | Auth Required |
-| :--- | :--- | :--- | :--- |
-| `POST` | `/api/auth/register` | Register a new user and receive JWT | No |
-| `POST` | `/api/auth/login` | Log in with credentials and receive JWT | No |
-| `GET` | `/api/auth/profile` | Retrieve profile of authenticated user | Yes (`Bearer <token>`) |
-| `GET` | `/api/notes` | Get active notes for the user (Redis-cached) | Yes (`Bearer <token>`) |
-| `POST` | `/api/notes` | Create a new note (Invalidates cache) | Yes (`Bearer <token>`) |
-| `GET` | `/api/notes/:id` | Get note by ID | Yes (`Bearer <token>`) |
-| `GET` | `/api/notes/:id/pdf` | Download the note’s PDF | Yes (`Bearer <token>`) |
-| `PATCH` | `/api/notes/:id` | Update note by ID (Invalidates cache) | Yes (`Bearer <token>`) |
-| `DELETE` | `/api/notes/:id` | Move a note to Trash | Yes (`Bearer <token>`) |
-| `GET` | `/api/notes/trash` | List your trashed notes | Yes (`Bearer <token>`) |
-| `GET` | `/api/notes/trash/:id/pdf` | Get a trashed note’s PDF | Yes (`Bearer <token>`) |
-| `POST` | `/api/notes/trash/:id/restore` | Restore a note and its attachment | Yes (`Bearer <token>`) |
-| `DELETE` | `/api/notes/trash/:id` | Permanently delete a trashed note | Yes (`Bearer <token>`) |
-
-### Health checks
-
-- `GET /health` on the gateway (`http://localhost:3000/health`)
-- `GET /health` on the auth service (`http://localhost:5001/health`)
-- `GET /health` on the notes service (`http://localhost:5002/health`)
-
-## Development Notes
-
-- **Gateway Forwarding & Headers**: The gateway verifies client JWTs and forwards the Bearer token. The auth and notes services independently verify that token before using its identity claims.
-- **Cache Management**: The gateway caches the notes list per user (`notes:user:<userId>`) with a 300s TTL. Creating, editing, moving to Trash, or restoring a note through the gateway invalidates the user’s active list. The Trash list is fetched directly from the notes service.
-- **PDF Attachments**: Note creation and updates accept a base64-encoded `pdf` up to 8 MiB and an optional `pdfFileName`. The maximum JSON request size for a note write is 12 MiB.
-- **Rate Limiting**: Rate limiting tracks requests in Redis using `rate:user:<userId>` for authenticated requests and `rate:anon:<ip>` for unauthenticated calls.
-- **Benchmarking**: You can test cache latency improvement by running `node scripts/benchmark-latency.js` inside the `Gateway` directory.
-
-## Troubleshooting
-
-If the app does not start correctly:
-
-- Verify that all required `.env` files exist in `Gateway/`, `Gateway/authService/`, and `Gateway/noteService/`.
-- Ensure MongoDB is running and the `MONGO_URI` is accessible.
-- Ensure Redis is running and the `REDIS_URL` is reachable from the Gateway.
-- If a port is already in use, update the `PORT` value in the relevant `.env` file and service URLs in `Gateway/.env`.
-- Ensure `JWT_SECRET` matches across all services so tokens signed by Auth can be verified by the Gateway.
-- Re-run `npm install` in the affected folder if dependencies are missing.
+If a local port is occupied, update the affected service's `PORT` and the corresponding upstream URL in `Gateway/.env`. For startup connection errors, check `MONGO_URI` or `REDIS_URL` in the affected service's environment.
 
 ## License
 
-This project is licensed under the ISC License.
+[MIT](LICENSE)
